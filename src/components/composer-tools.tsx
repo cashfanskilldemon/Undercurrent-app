@@ -1,0 +1,807 @@
+import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Music2, Plus, Search, Upload, X } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { Avatar } from '@/components/avatar';
+import { RegionPicker } from '@/components/region-picker';
+import { API_BASE, api } from '@/lib/api';
+import { pickAndUpload, pickImageDataUrls, cropImageDataUrl, readImageMeta, uploadDataUrl } from '@/lib/image-upload';
+import type { Paged, PostItem, Sticker, TrackBrief } from '@/lib/types';
+import { colors, radius } from '@/constants/theme';
+
+type SheetProps = { onClose: () => void };
+
+/** 裁剪比例选项：null 表示原版不裁 */
+const RATIOS: { label: string; value: number | null }[] = [
+  { label: '原版', value: null },
+  { label: '1:1', value: 1 },
+  { label: '4:5', value: 4 / 5 },
+  { label: '16:9', value: 16 / 9 },
+];
+
+/** 通用弹壳：默认底部抽屉；center=true 时居中大面板（图片上传用） */
+function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right }: SheetProps & {
+  title: string;
+  children: React.ReactNode;
+  center?: boolean;
+  narrow?: boolean;
+  wide?: boolean;
+  onBack?: () => void;
+  right?: React.ReactNode;
+}) {
+  return (
+    <Modal transparent animationType="fade" onRequestClose={onClose}>
+      <View style={[s.overlay, center && s.overlayCenter]}>
+        <Pressable style={s.backdrop} onPress={onClose} />
+        <View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide]}>
+          <View style={s.head}>
+            <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
+            <Text style={s.title}>{title}</Text>
+            <View style={s.headRight}>{right}</View>
+          </View>
+          {children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/* ---------------- 1. 图片上传面板：拖拽区 + 从电脑中选择（多图 + 排序 + 发布栏） ---------------- */
+export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
+  onPick: (paths: string[], caption: string) => void;
+  profile?: { name: string; hue: number; avatar?: string | null } | null;
+}) {
+  const [preview, setPreview] = useState<string | null>(null);
+  /** 已裁剪并上传完的图（本地路径列表，顺序即发帖顺序） */
+  const [picked, setPicked] = useState<string[]>([]);
+  /** 待裁剪队列：多选时除第一张外的剩余图 */
+  const [queue, setQueue] = useState<{ dataUrl: string; fileName: string }[]>([]);
+  /** add=选图 / crop 阶段；publish=右侧发布栏 */
+  const [stage, setStage] = useState<'add' | 'publish'>('add');
+  /** 发布栏当前预览的第几张 */
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [caption, setCaption] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  /** 裁剪比例：null=原版 */
+  const [ratio, setRatio] = useState<number | null>(null);
+  /** 原始图片宽高比 */
+  const [rawRatio, setRawRatio] = useState<number | null>(null);
+  /** 原图像素尺寸，拖拽边界与裁剪区域换算要用 */
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  /** 图片相对裁剪框的位移（负值向左上移） */
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  /** 画布可用尺寸，裁剪框按此内接 */
+  const [canvas, setCanvas] = useState({ w: 0, h: 0 });
+  /** 比例菜单是否展开（默认收起，点左下按钮才出） */
+  const [showRatio, setShowRatio] = useState(false);
+
+  const choose = async () => {
+    setError('');
+    const res = await pickImageDataUrls();
+    if (!res.ok) { setError(res.error ?? ''); return; }
+    const items = res.items!;
+    setQueue(items.slice(1));
+    setPreview(items[0].dataUrl);
+    setFileName(items[0].fileName);
+    setRatio(null);
+    setShowRatio(false);
+  };
+
+  /** 换图时重新读尺寸 */
+  useEffect(() => {
+    let alive = true;
+    if (!preview) {
+      setNatural(null);
+      setRawRatio(null);
+      return;
+    }
+    readImageMeta(preview).then((m) => {
+      if (alive && m) { setNatural(m); setRawRatio(m.w / m.h); }
+    });
+    return () => { alive = false; };
+  }, [preview]);
+
+  /** 当前裁剪框宽高比（原版=图片自身比例） */
+  const frameRatio = ratio ?? rawRatio ?? 1;
+  /** 裁剪框：画布内最大内接矩形，居中 */
+  const fW = canvas.w && canvas.h ? Math.min(canvas.w, canvas.h * frameRatio) : 0;
+  const fH = fW / frameRatio;
+  const fX = (canvas.w - fW) / 2;
+  const fY = (canvas.h - fH) / 2;
+  /** 图片按 cover 缩放到铺满整个画布（全出血，圆角处也占满） */
+  const scale = natural && canvas.w > 0 ? Math.max(canvas.w / natural.w, canvas.h / natural.h) : 0;
+  const dispW = natural ? natural.w * scale : 0;
+  const dispH = natural ? natural.h * scale : 0;
+
+  /** 把位移限制在图片仍盖住裁剪框的范围内 */
+  const clampOffset = (o: { x: number; y: number }) => {
+    if (!fW || !dispW) return { x: 0, y: 0 };
+    return {
+      x: Math.min(fX, Math.max(fX + fW - dispW, o.x)),
+      y: Math.min(fY, Math.max(fY + fH - dispH, o.y)),
+    };
+  };
+
+  /** 尺寸变化（换图 / 切比例 / 画布缩放）后图片居中于裁剪框 */
+  useEffect(() => {
+    if (!fW || !dispW) return;
+    setOffset({ x: fX - (dispW - fW) / 2, y: fY - (dispH - fH) / 2 });
+  }, [natural, frameRatio, fW, fH, fX, fY, dispW, dispH]);
+
+  /** 图片 200ms 渐显（INS 同款）：每次换图重新播 */
+  const fade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!preview) return;
+    fade.setValue(0);
+    Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+  }, [preview, fade]);
+
+  /** 切比例：只改比例，位置由上面的 effect 重置 */
+  const pickRatio = (r: number | null) => {
+    setRatio(r);
+    setShowRatio(false);
+  };
+
+  // 拖动：PanResponder 处理手势，位移实时跟手。回调里读 ref，避免闭包拿到旧 state
+  const startOffset = useRef({ x: 0, y: 0 });
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
+  const clampOffsetRef = useRef<(o: { x: number; y: number }) => { x: number; y: number }>((o) => o);
+
+  const responder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => { startOffset.current = offsetRef.current; },
+      onPanResponderMove: (_e, gesture) => {
+        setOffset(clampOffsetRef.current({
+          x: startOffset.current.x + gesture.dx,
+          y: startOffset.current.y + gesture.dy,
+        }));
+      },
+    }),
+  ).current;
+
+  clampOffsetRef.current = clampOffset;
+
+  /** 发布栏 200ms 渐显（INS 同款）：进入发布阶段重播 */
+  const publishFade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (stage !== 'publish') return;
+    publishFade.setValue(0);
+    Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+  }, [stage, publishFade]);
+
+  /** 继续：裁完当前图并上传 → 队列有下一张就接着裁，没有就进右侧发布栏 */
+  const applyCropAndNext = async () => {
+    if (!preview || !natural || busy) return;
+    setBusy(true); setError('');
+    const area = {
+      sx: (fX - offset.x) / scale,
+      sy: (fY - offset.y) / scale,
+      sw: fW / scale,
+      sh: fH / scale,
+    };
+    const cropped = await cropImageDataUrl(preview, ratio, area);
+    const res = await uploadDataUrl('/api/composer/image', cropped, fileName);
+    if (!(res.ok && res.path)) {
+      setBusy(false);
+      setError(res.error ?? '上传失败');
+      return;
+    }
+    setPicked((prev) => [...prev, res.path!]);
+    setBusy(false);
+    if (queue.length) {
+      const [next, ...rest] = queue;
+      setQueue(rest);
+      setNatural(null);
+      setOffset({ x: 0, y: 0 });
+      setPreview(next.dataUrl);
+      setFileName(next.fileName);
+      setRatio(null);
+      setShowRatio(false);
+    } else {
+      setPreview(null);
+      setFileName('');
+      setActiveIdx(0);
+      setStage('publish');
+    }
+  };
+
+  /** 返回：丢掉当前裁剪中的图；已上传的保留，回到拖放层 */
+  const closeCrop = () => {
+    setPreview(null);
+    setFileName('');
+    setRatio(null);
+    setRawRatio(null);
+    setNatural(null);
+    setShowRatio(false);
+    setOffset({ x: 0, y: 0 });
+  };
+
+  /** 完成：当前图（如有）直接上传追加，然后进右侧发布栏 */
+  const confirm = async () => {
+    setBusy(true); setError('');
+    const list = [...picked];
+    if (preview) {
+      const res = await uploadDataUrl('/api/composer/image', preview, fileName);
+      if (!(res.ok && res.path)) { setBusy(false); setError(res.error ?? '上传失败'); return; }
+      list.push(res.path);
+    }
+    setPicked(list);
+    setQueue([]);
+    setPreview(null);
+    setFileName('');
+    setActiveIdx(0);
+    setBusy(false);
+    setStage('publish');
+  };
+
+  /** 发布：把整组图和配文交回发帖框直接提交 */
+  const publish = () => {
+    if (!picked.length || busy) return;
+    if (!caption.trim()) { setError('请填写配文'); return; }
+    onPick(picked, caption.trim());
+  };
+
+  /** 拖动排序：拖起第 from 张，放到第 to 张位置 */
+  const dragIdx = useRef<number | null>(null);
+  const reorder = (from: number, to: number) => {
+    setPicked((prev) => {
+      const next = [...prev];
+      const [m] = next.splice(from, 1);
+      next.splice(to, 0, m);
+      return next;
+    });
+  };
+  /** 缩略图的 web 拖拽属性（原生端忽略） */
+  const dragProps = (i: number) => (Platform.OS === 'web'
+    ? {
+        draggable: true,
+        onDragStart: () => { dragIdx.current = i; },
+        onDragOver: (e: any) => e.preventDefault(),
+        onDrop: () => {
+          if (dragIdx.current !== null && dragIdx.current !== i) reorder(dragIdx.current, i);
+          dragIdx.current = null;
+        },
+      } as any
+    : {});
+
+  // 发布阶段：左侧大图预览 + 右侧发布栏（200ms 淡入，INS 同款）
+  if (stage === 'publish') {
+    const current = picked[activeIdx];
+    const slide = publishFade.interpolate({ inputRange: [0, 1], outputRange: [28, 0] });
+    return (
+      <Sheet
+        title="创建新帖子"
+        onClose={onClose}
+        center
+        wide
+        onBack={() => setStage('add')}
+        right={
+          <Pressable onPress={publish} disabled={busy} hitSlop={8}>
+            {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>分享</Text>}
+          </Pressable>
+        }>
+        <View style={s.publishBody}>
+          <View style={s.publishPreview}>
+            {current ? (
+              <RNImage
+                source={{ uri: current.startsWith('http') ? current : `${API_BASE}${current}` }}
+                style={s.publishImage}
+                resizeMode="contain"
+              />
+            ) : null}
+            {picked.length > 1 ? (
+              <View style={s.publishPager}>
+                <Pressable
+                  onPress={() => setActiveIdx((i) => Math.max(0, i - 1))}
+                  disabled={activeIdx === 0}
+                  style={[s.pagerBtn, activeIdx === 0 && s.pagerBtnOff]}>
+                  <ArrowLeft size={15} color="#ffffff" strokeWidth={2.2} />
+                </Pressable>
+                <Text style={s.pagerText}>{activeIdx + 1}/{picked.length}</Text>
+                <Pressable
+                  onPress={() => setActiveIdx((i) => Math.min(picked.length - 1, i + 1))}
+                  disabled={activeIdx === picked.length - 1}
+                  style={[s.pagerBtn, activeIdx === picked.length - 1 && s.pagerBtnOff]}>
+                  <ArrowRight size={15} color="#ffffff" strokeWidth={2.2} />
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+          <Animated.View style={[s.publishPanel, { opacity: publishFade, transform: [{ translateX: slide }] }]}>
+            <View style={s.publishUser}>
+              <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
+              <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
+            </View>
+            <TextInput
+              multiline
+              value={caption}
+              onChangeText={setCaption}
+              placeholder="添加配文…"
+              placeholderTextColor={colors.mutedForeground}
+              maxLength={280}
+              style={s.publishInput}
+            />
+            <Text style={s.publishCount}>{caption.length}/280</Text>
+            {error ? <Text style={s.publishError}>{error}</Text> : null}
+          </Animated.View>
+        </View>
+      </Sheet>
+    );
+  }
+
+  // 已选图但尺寸未读到 → 转圈，避免先按 1:1 渲染出一个超大框
+  if (preview && !natural) {
+    return (
+      <Sheet title="裁剪" onClose={onClose} center onBack={closeCrop}>
+        <View style={s.cropLoading}>
+          <ActivityIndicator color={colors.foreground} />
+        </View>
+      </Sheet>
+    );
+  }
+
+  // 未选图 → 拖放层（已有成图时右下显示缩略图 + 完成）
+  if (!preview) {
+    return (
+      <Sheet title="创建新帖子" onClose={onClose} center>
+        <View style={s.imagePanel}>
+          <View style={s.imageDropWrap}>
+            <Pressable onPress={choose} style={s.dropZone}>
+              <View style={s.dropIcons}>
+                <View style={s.dropIconBox}><ImageIcon size={26} color={colors.mutedForeground} strokeWidth={1.7} /></View>
+              </View>
+              <Text style={s.dropText}>把照片和视频拖放到这里</Text>
+              <View style={s.pickBtn}><Text style={s.pickBtnText}>从电脑中选择</Text></View>
+            </Pressable>
+          </View>
+          {error ? <Text style={s.error}>{error}</Text> : null}
+          {picked.length > 0 ? (
+            <View style={s.dockBar}>
+              <View style={s.thumbRow}>
+                {picked.map((p, i) => (
+                  <View key={`${p}-${i}`} style={s.thumbBox} {...dragProps(i)}>
+                    <RNImage source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }} style={s.thumbImg} resizeMode="cover" />
+                  </View>
+                ))}
+                <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
+                  <Plus size={20} color={colors.foreground} strokeWidth={2} />
+                </Pressable>
+              </View>
+              <Pressable onPress={confirm} disabled={busy} style={[s.smallBtn, busy && s.smallBtnOff]}>
+                {busy ? <ActivityIndicator color={colors.background} /> : <Text style={s.smallBtnText}>完成</Text>}
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Sheet>
+    );
+  }
+
+  // 已选图 → 裁剪页：深色画布 + 可拖动图片，左下按钮展开比例菜单
+  return (
+    <Sheet
+      title="裁剪"
+      onClose={onClose}
+      center
+      onBack={closeCrop}
+      right={
+        <Pressable onPress={applyCropAndNext} disabled={busy} hitSlop={8}>
+          {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>继续</Text>}
+        </Pressable>
+      }>
+      <View style={s.imagePanel}>
+        <View
+          style={s.cropCanvas}
+          onLayout={(e) => {
+            const { width, height } = e.nativeEvent.layout;
+            setCanvas({ w: Math.max(120, width), h: Math.max(120, height) });
+          }}
+          {...responder.panHandlers}>
+          {/* 图片全出血铺满画布（圆角处也占满），200ms 渐显 */}
+          <Animated.Image
+            source={{ uri: preview }}
+            style={{
+              position: 'absolute',
+              width: dispW || '100%',
+              height: dispH || '100%',
+              left: offset.x,
+              top: offset.y,
+              opacity: fade,
+            }}
+            resizeMode="cover"
+          />
+          {/* 裁剪框外压暗（INS 同款） */}
+          {fW > 0 ? (
+            <>
+              <View pointerEvents="none" style={[s.cropDim, { left: 0, top: 0, width: canvas.w, height: Math.max(0, fY) }]} />
+              <View pointerEvents="none" style={[s.cropDim, { left: 0, top: fY + fH, width: canvas.w, height: Math.max(0, canvas.h - fY - fH) }]} />
+              <View pointerEvents="none" style={[s.cropDim, { left: 0, top: fY, width: Math.max(0, fX), height: fH }]} />
+              <View pointerEvents="none" style={[s.cropDim, { left: fX + fW, top: fY, width: Math.max(0, canvas.w - fX - fW), height: fH }]} />
+              {/* 裁剪框细白描边 */}
+              <View pointerEvents="none" style={[s.cropFrameLine, { left: fX, top: fY, width: fW, height: fH }]} />
+            </>
+          ) : null}
+
+          {/* 左下角：比例按钮 + 展开菜单 */}
+          <View style={s.ratioDock}>
+            {showRatio ? (
+              <View style={s.ratioMenu}>
+                {RATIOS.map((r) => {
+                  const on = ratio === r.value;
+                  return (
+                    <Pressable key={r.label} onPress={() => pickRatio(r.value)} style={[s.ratioItem, on && s.ratioItemOn]}>
+                      <Text style={[s.ratioLabel, on && s.ratioLabelOn]}>{r.label}</Text>
+                      <View style={[s.ratioGlyph, r.value ? { aspectRatio: r.value } : s.ratioGlyphRaw, on && s.ratioGlyphOn]} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            <Pressable onPress={() => setShowRatio((v) => !v)} style={s.ratioBtn} accessibilityLabel="裁剪比例">
+              <Crop size={17} color={colors.foreground} strokeWidth={1.9} />
+            </Pressable>
+          </View>
+
+          {/* 右下浮层：已传缩略图 + 加号 + 重新选择 / 完成 */}
+          {error ? <Text style={s.cropError}>{error}</Text> : null}
+          <View style={s.cropDock}>
+            {picked.length > 0 ? (
+              <View style={s.thumbRow}>
+                {picked.map((p, i) => (
+                  <View key={`${p}-${i}`} style={s.thumbBox} {...dragProps(i)}>
+                    <RNImage source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }} style={s.thumbImg} resizeMode="cover" />
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
+              <Plus size={20} color={colors.foreground} strokeWidth={2} />
+            </Pressable>
+            <Pressable onPress={choose} hitSlop={6}>
+              <Text style={s.cropDockMuted}>重新选择</Text>
+            </Pressable>
+            <Pressable onPress={confirm} disabled={busy} style={[s.smallBtn, busy && s.smallBtnOff]}>
+              {busy ? <ActivityIndicator color={colors.background} /> : <Text style={s.smallBtnText}>完成</Text>}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Sheet>
+  );
+}
+
+/* ---------------- 2. 表情包库（公共，可上传共享） ---------------- */
+export function StickerPicker({ onPick, onClose }: SheetProps & { onPick: (path: string) => void }) {
+  const [items, setItems] = useState<Sticker[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = () => api.get<Sticker[]>('/api/composer/stickers?limit=100')
+    .then(setItems).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
+
+  const upload = async () => {
+    setBusy(true); setError('');
+    const res = await pickAndUpload('/api/composer/stickers');
+    if (res.ok) await load(); else setError(res.error ?? '上传失败');
+    setBusy(false);
+  };
+
+  return (
+    <Sheet title="表情" onClose={onClose}>
+      <ScrollView style={s.body} contentContainerStyle={s.grid}>
+        {busy ? <ActivityIndicator color={colors.foreground} /> : null}
+        {items.map((st) => (
+          <Pressable key={st.id} onPress={() => onPick(st.image)} style={s.stickerCell}>
+            <RNImage source={{ uri: st.image.startsWith('http') ? st.image : `${API_BASE}${st.image}` }} style={s.stickerImg} />
+          </Pressable>
+        ))}
+        {items.length === 0 && !busy ? <Text style={s.empty}>还没有表情，传一个吧</Text> : null}
+      </ScrollView>
+      {error ? <Text style={s.error}>{error}</Text> : null}
+      <Pressable onPress={upload} style={s.bottomBtn}>
+        <Upload size={18} color={colors.foreground} strokeWidth={1.9} />
+        <Text style={s.bottomText}>上传表情</Text>
+      </Pressable>
+    </Sheet>
+  );
+}
+
+/* ---------------- 3. 投票编辑器 ---------------- */
+export function PollEditor({ value, onChange, onClose }: SheetProps & {
+  value: { durationH: number; options: string[] } | null;
+  onChange: (v: { durationH: number; options: string[] } | null) => void;
+}) {
+  const [options, setOptions] = useState<string[]>(value?.options ?? ['', '']);
+  const [durationH, setDurationH] = useState(value?.durationH ?? 24);
+  const canSave = options.filter((o) => o.trim()).length >= 2;
+
+  return (
+    <Sheet title="创建投票" onClose={onClose}>
+      <ScrollView style={s.body}>
+        {options.map((o, i) => (
+          <View key={i} style={s.pollRow}>
+            <TextInput
+              value={o}
+              onChangeText={(t) => setOptions((prev) => prev.map((x, j) => j === i ? t : x))}
+              placeholder={`选项 ${i + 1}`}
+              placeholderTextColor={colors.mutedForeground}
+              style={s.pollInput}
+            />
+            {options.length > 2 ? (
+              <Pressable onPress={() => setOptions((prev) => prev.filter((_, j) => j !== i))} hitSlop={8}>
+                <X size={18} color={colors.mutedForeground} />
+              </Pressable>
+            ) : null}
+          </View>
+        ))}
+        <Pressable onPress={() => setOptions((prev) => [...prev, ''])} style={s.addRow}>
+          <Text style={s.addText}>+ 添加选项</Text>
+        </Pressable>
+        <Text style={s.section}>时长</Text>
+        <View style={s.durations}>
+          {[1, 24, 72, 168].map((h) => (
+            <Pressable key={h} onPress={() => setDurationH(h)} style={[s.chip, durationH === h && s.chipOn]}>
+              <Text style={[s.chipText, durationH === h && s.chipTextOn]}>{h === 1 ? '1 小时' : h === 24 ? '1 天' : h === 72 ? '3 天' : '7 天'}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+      <View style={s.footer}>
+        {value ? <Pressable onPress={() => onChange(null)}><Text style={s.footerMuted}>移除投票</Text></Pressable> : <View />}
+        <Pressable
+          disabled={!canSave}
+          onPress={() => onChange({ durationH, options: options.map((o) => o.trim()).filter(Boolean) })}
+          style={[s.smallBtn, !canSave && s.smallBtnOff]}>
+          <Text style={s.smallBtnText}>完成</Text>
+        </Pressable>
+      </View>
+    </Sheet>
+  );
+}
+
+/* ---------------- 4. 引用帖子 ---------------- */
+export function QuotePicker({ onPick, onClose }: SheetProps & { onPick: (post: PostItem) => void }) {
+  const [tab, setTab] = useState<'saved' | 'liked' | 'mine'>('saved');
+  const [items, setItems] = useState<PostItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    setItems([]);
+    api.get<PostItem[]>(`/api/posts/candidates?tab=${tab}&limit=50`)
+      .then((r) => setItems(r ?? []))
+      .catch(() => setItems([]))
+      .finally(() => setLoading(false));
+  }, [tab]);
+
+  return (
+    <Sheet title="选择要引用的帖子" onClose={onClose} center narrow>
+      <View style={s.tabs}>
+        {([['saved', '已收藏'], ['liked', '已点赞'], ['mine', '你的帖子']] as const).map(([k, label]) => (
+          <Pressable key={k} onPress={() => setTab(k)} style={[s.tab, tab === k && s.tabOn]}>
+            <Text style={[s.tabText, tab === k && s.tabTextOn]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <ScrollView style={[s.body, !loading && items.length === 0 && s.bodyEmpty]}>
+        {loading ? <ActivityIndicator color={colors.foreground} /> : null}
+        {items.map((p) => (
+          <Pressable key={p.id} onPress={() => onPick(p)} style={s.postRow}>
+            <Text style={s.postAuthor}>{p.author.name} <Text style={s.postHandle}>@{p.author.handle}</Text></Text>
+            <Text style={s.postBody} numberOfLines={2}>{p.body}</Text>
+          </Pressable>
+        ))}
+        {!loading && items.length === 0 ? (
+          <Text style={s.empty}>
+            {tab === 'saved' ? '你收藏的帖子会显示在这里。' : tab === 'liked' ? '你点赞的帖子会显示在这里。' : '你还没有发过帖子。'}
+          </Text>
+        ) : null}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+/* ---------------- 5. 音乐选择器 ---------------- */
+export function MusicPicker({ onPick, onClose }: SheetProps & { onPick: (track: TrackBrief) => void }) {
+  const [q, setQ] = useState('');
+  const [items, setItems] = useState<TrackBrief[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    const timer = setTimeout(() => {
+      api.get<Paged<TrackBrief>>(`/api/tracks?size=50${q.trim() ? `&keyword=${encodeURIComponent(q.trim())}` : ''}`)
+        .then((r) => setItems(r.list ?? []))
+        .catch(() => setItems([]))
+        .finally(() => setLoading(false));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  return (
+    <Sheet title="添加音乐" onClose={onClose}>
+      <View style={s.searchRow}>
+        <Search size={17} color={colors.mutedForeground} />
+        <TextInput value={q} onChangeText={setQ} placeholder="搜索歌曲" placeholderTextColor={colors.mutedForeground} style={s.search} />
+      </View>
+      <Text style={s.section}>{q.trim() ? '搜索结果' : '热门'}</Text>
+      <ScrollView style={s.body}>
+        {loading ? <ActivityIndicator color={colors.foreground} /> : null}
+        {items.map((t) => (
+          <Pressable key={t.id} onPress={() => onPick(t)} style={s.trackRow}>
+            <View style={s.cover} />
+            <View style={s.trackMeta}>
+              <Text style={s.trackTitle}>{t.title}</Text>
+              <Text style={s.trackSub}>{t.durationSec ?? 0}s · {t.bpm ?? '-'} BPM</Text>
+            </View>
+            <Music2 size={18} color={colors.mutedForeground} />
+          </Pressable>
+        ))}
+        {!loading && items.length === 0 ? <Text style={s.empty}>没有找到歌曲</Text> : null}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+/* ---------------- 6. 地点：省/市选择 + 浏览器精确定位 ---------------- */
+export function PlacePicker({ value, onChange, onClose }: SheetProps & {
+  value: string | null;
+  onChange: (v: string | null) => void;
+}) {
+  const [mode, setMode] = useState<'region' | 'gps'>('region');
+  const [gps, setGps] = useState('');
+
+  const locate = () => {
+    if (!navigator.geolocation) { setGps('浏览器不支持定位'); return; }
+    setGps('定位中…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const text = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        setGps(text);
+        onChange(text);
+      },
+      () => setGps('定位失败，请检查权限'),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  return (
+    <Sheet title="添加地点" onClose={onClose}>
+      <View style={s.tabs}>
+        <Pressable onPress={() => setMode('region')} style={[s.tab, mode === 'region' && s.tabOn]}>
+          <Text style={[s.tabText, mode === 'region' && s.tabTextOn]}>选择城市</Text>
+        </Pressable>
+        <Pressable onPress={() => setMode('gps')} style={[s.tab, mode === 'gps' && s.tabOn]}>
+          <Text style={[s.tabText, mode === 'gps' && s.tabTextOn]}>精确定位</Text>
+        </Pressable>
+      </View>
+      <ScrollView style={s.body}>
+        {mode === 'region' ? (
+          <RegionPicker value={value} onChange={onChange} />
+        ) : (
+          <>
+            <Pressable onPress={locate} style={s.locateBtn}>
+              <MapPin size={18} color={colors.foreground} />
+              <Text style={s.bottomText}>获取当前位置</Text>
+            </Pressable>
+            <Text style={s.gpsText}>{gps || '用设备 GPS 获取当前经纬度'}</Text>
+          </>
+        )}
+      </ScrollView>
+      <View style={s.footer}>
+        <View />
+        <Pressable onPress={onClose} style={s.smallBtn}><Text style={s.smallBtnText}>完成</Text></Pressable>
+      </View>
+    </Sheet>
+  );
+}
+
+const s = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
+  overlayCenter: { justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdrop: { position: 'absolute', inset: 0 },
+  sheet: { maxHeight: '82%', backgroundColor: colors.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingBottom: 10 },
+  /* 居中面板：参照 INS 创建新帖子，窄面板 + 小圆角 + 淡描边 */
+  sheetCenter: { width: 730, maxWidth: '100%', maxHeight: '92%', borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingBottom: 0, overflow: 'hidden' },
+  sheetNarrow: { width: 420, maxHeight: 560 },
+  sheetWide: { width: 1060 },
+  /* 发布栏：左侧大图 + 右侧表单（右侧 200ms 淡入） */
+  publishBody: { flexDirection: 'row', height: 660 },
+  publishPreview: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  publishImage: { width: '100%', height: '100%' },
+  publishPager: { position: 'absolute', bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pagerBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
+  pagerBtnOff: { opacity: 0.35 },
+  pagerText: { color: '#ffffff', fontSize: 12.5 },
+  publishPanel: { width: 340, borderLeftWidth: 1, borderLeftColor: colors.border, paddingHorizontal: 18, paddingVertical: 16 },
+  publishUser: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  publishUserName: { color: colors.foreground, fontSize: 14, fontWeight: '600' },
+  publishInput: { minHeight: 170, marginTop: 14, color: colors.foreground, fontSize: 14, textAlignVertical: 'top', outlineStyle: 'none' as any },
+  publishCount: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, color: colors.mutedForeground, fontSize: 12, textAlign: 'right' },
+  publishError: { marginTop: 14, color: '#ff8b8b', fontSize: 12.5 },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
+  headRight: { minWidth: 20, alignItems: 'flex-end' },
+  headAction: { fontSize: 14.5, fontWeight: '600', color: colors.foreground },
+  title: { fontSize: 16, fontWeight: '700', color: colors.foreground },
+  body: { paddingHorizontal: 20, minHeight: 120, maxHeight: 440 },
+  bodyEmpty: { minHeight: 320, justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingVertical: 14 },
+  stickerCell: { width: 72, height: 72, borderRadius: 14, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  stickerImg: { width: 60, height: 60, resizeMode: 'contain' },
+  empty: { paddingVertical: 40, textAlign: 'center', color: colors.mutedForeground, fontSize: 13 },
+  error: { color: colors.destructive, fontSize: 12, paddingHorizontal: 20, paddingBottom: 8 },
+  bottomBtn: { marginHorizontal: 20, height: 46, borderRadius: radius.full, backgroundColor: colors.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  bottomText: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  pollRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 6 },
+  pollInput: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.accent, paddingHorizontal: 14, color: colors.foreground, fontSize: 14.5, borderWidth: 1, borderColor: colors.border },
+  addRow: { paddingVertical: 14, alignItems: 'center' },
+  addText: { fontSize: 13.5, color: colors.mutedForeground },
+  section: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground, marginTop: 16, marginBottom: 10 },
+  durations: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { height: 34, paddingHorizontal: 16, borderRadius: 999, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  chipOn: { backgroundColor: colors.foreground },
+  chipText: { fontSize: 13, color: colors.mutedForeground },
+  chipTextOn: { color: colors.background, fontWeight: '700' },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 12 },
+  footerMuted: { fontSize: 13, color: colors.mutedForeground },
+  smallBtn: { height: 34, paddingHorizontal: 20, borderRadius: 8, backgroundColor: colors.foreground, alignItems: 'center', justifyContent: 'center' },
+  smallBtnOff: { backgroundColor: colors.accent },
+  smallBtnText: { fontSize: 13.5, fontWeight: '600', color: colors.background },
+  tabs: { flexDirection: 'row', marginHorizontal: 20, marginBottom: 8, backgroundColor: colors.accent, borderRadius: radius.lg, padding: 3 },
+  tab: { flex: 1, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  tabOn: { backgroundColor: colors.foreground },
+  tabText: { fontSize: 13.5, fontWeight: '600', color: colors.mutedForeground },
+  tabTextOn: { color: colors.background, fontWeight: '700' },
+  postRow: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+  postAuthor: { fontSize: 13.5, fontWeight: '700', color: colors.foreground },
+  postHandle: { fontWeight: '400', color: colors.mutedForeground },
+  postBody: { marginTop: 4, fontSize: 13, color: colors.mutedForeground },
+  searchRow: { height: 44, marginHorizontal: 20, paddingHorizontal: 14, borderRadius: 999, backgroundColor: colors.accent, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  search: { flex: 1, fontSize: 14, color: colors.foreground },
+  trackRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
+  cover: { width: 46, height: 46, borderRadius: 8, backgroundColor: colors.accent },
+  trackMeta: { flex: 1 },
+  trackTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  trackSub: { fontSize: 12, color: colors.mutedForeground, marginTop: 3 },
+  locateBtn: { height: 48, borderRadius: 14, backgroundColor: colors.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  gpsText: { marginTop: 16, fontSize: 13, color: colors.mutedForeground, textAlign: 'center' },
+  /* 图片上传面板：参照 INS，面板内拖放区比面板底稍亮 */
+  imagePanel: { flex: 1, minHeight: 660 },
+  imageDropWrap: { flex: 1, padding: 14 },
+  dropZone: { flex: 1, minHeight: 420, alignItems: 'center', justifyContent: 'center', gap: 12, borderRadius: 8, backgroundColor: colors.accent },
+  dropIcons: { flexDirection: 'row', alignItems: 'center' },
+  dropIconBox: { width: 46, height: 46, borderRadius: 10, borderWidth: 1.5, borderColor: colors.mutedForeground, alignItems: 'center', justifyContent: 'center' },
+  dropText: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  /* 裁剪页：深色画布，图片可拖动，左下按钮展开比例菜单 */
+  cropCanvas: { flex: 1, minHeight: 680, position: 'relative', overflow: 'hidden', backgroundColor: colors.elevated },
+  cropLoading: { height: 540, alignItems: 'center', justifyContent: 'center' },
+  cropDim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.55)' },
+  cropFrameLine: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
+  ratioDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
+  cropDock: { position: 'absolute', right: 14, bottom: 14, flexDirection: 'row', alignItems: 'center', gap: 12, zIndex: 10 },
+  thumbRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(20,20,20,0.85)', borderRadius: 10, padding: 6 },
+  thumbBox: { width: 44, height: 44, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.accent },
+  thumbImg: { width: '100%', height: '100%' },
+  thumbAdd: { width: 44, height: 44, borderRadius: 8, backgroundColor: 'rgba(20,20,20,0.85)', alignItems: 'center', justifyContent: 'center' },
+  dockBar: { position: 'absolute', right: 14, bottom: 14, left: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 },
+  cropDockMuted: { fontSize: 13.5, color: '#ffffff', fontWeight: '600', textShadowColor: 'rgba(0,0,0,0.45)', textShadowRadius: 6 },
+  cropError: { position: 'absolute', left: 14, bottom: 58, fontSize: 12.5, color: '#ff8b8b', zIndex: 10 },
+  ratioBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
+  ratioMenu: { marginBottom: 8, borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingVertical: 4, width: 96 },
+  ratioItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingVertical: 7, marginHorizontal: 4, borderRadius: 7 },
+  ratioItemOn: { backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.foreground },
+  ratioLabel: { fontSize: 12.5, color: colors.mutedForeground },
+  ratioLabelOn: { color: colors.foreground, fontWeight: '700' },
+  ratioGlyph: { width: 16, borderWidth: 1.5, borderColor: colors.mutedForeground, borderRadius: 2 },
+  ratioGlyphRaw: { height: 16, width: 16 },
+  ratioGlyphOn: { borderColor: colors.foreground },
+  /* 主按钮：米白底深色字，不用酸性绿 */
+  pickBtn: { height: 32, paddingHorizontal: 16, borderRadius: 7, backgroundColor: colors.foreground, alignItems: 'center', justifyContent: 'center' },
+  pickBtnText: { fontSize: 13, fontWeight: '600', color: colors.background },
+});

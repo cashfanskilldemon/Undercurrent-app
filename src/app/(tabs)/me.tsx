@@ -31,6 +31,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
+import { RegionPicker } from '@/components/region-picker';
 import { pickAndUploadAvatar } from '@/lib/avatar-upload';
 import { useComposer } from '@/lib/composer';
 import { colors, hueColor, hueText, radius, space, type } from '@/constants/theme';
@@ -136,6 +137,7 @@ function EditProfileModal({
   onAvatarChanged: () => void;
 }) {
   const [nickname, setNickname] = useState(profile.name ?? '');
+  const [handle, setHandle] = useState(profile.handle ?? '');
   const [bio, setBio] = useState(profile.bio ?? '');
   const [city, setCity] = useState(profile.city ?? '');
   const [saving, setSaving] = useState(false);
@@ -143,7 +145,7 @@ function EditProfileModal({
   const [avatarMenu, setAvatarMenu] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   // 二级填写层：点某一行弹出「编辑 XX」（参照 Threads 编辑页）
-  const [field, setField] = useState<'name' | 'bio' | 'city' | null>(null);
+  const [field, setField] = useState<'name' | 'handle' | 'bio' | 'city' | null>(null);
   // 链接三级菜单：编辑主页 → 链接列表 → 添加链接
   const [links, setLinks] = useState<UserLink[]>(profile.links ?? []);
   const [linkView, setLinkView] = useState<'list' | 'add' | null>(null);
@@ -240,6 +242,7 @@ function EditProfileModal({
     setError(null);
     try {
       await api.put(`/api/users/${profile.id}`, {
+        handle: handle.trim() && handle.trim().toLowerCase() !== (profile.handle ?? '').toLowerCase() ? handle.trim() : undefined,
         nickname: nickname.trim(),
         bio: bio.trim() || null,
         city: city.trim() || null,
@@ -262,8 +265,9 @@ function EditProfileModal({
   const fieldMeta = field
     ? {
         name: { title: '编辑名字', value: nickname, set: setNickname, max: 40, multi: false, placeholder: '你的名字', hint: '14 天内可以更改名字两次。' },
+        handle: { title: '编辑账号', value: handle, set: setHandle, max: 20, multi: false, placeholder: '3-20 位字母、数字、下划线或点', hint: '账号 30 天内只能修改一次，修改可能导致你的链接和提及失效。' },
         bio: { title: '编辑个性签名', value: bio, set: setBio, max: 200, multi: true, placeholder: '介绍一下自己', hint: '个性签名设为公开。' },
-        city: { title: '编辑城市', value: city, set: setCity, max: 40, multi: false, placeholder: '所在的城市', hint: '城市会显示在你的主页上。' },
+        city: { title: '编辑城市', value: city, set: setCity, max: 40, multi: false, placeholder: '所在的城市', hint: '' },
       }[field]
     : null;
 
@@ -312,10 +316,10 @@ function EditProfileModal({
                 <Text style={styles.editLabel}>名字</Text>
                 <Text style={styles.editValue}>{nickname || '未设置'}</Text>
               </Pressable>
-              <View style={styles.editRow}>
+              <Pressable testID="profile-edit-handle" style={styles.editRow} onPress={() => setField('handle')}>
                 <Text style={styles.editLabel}>账号</Text>
-                <Text style={styles.editReadonly}>@{profile.handle}</Text>
-              </View>
+                <Text style={styles.editValue}>@{handle}</Text>
+              </Pressable>
               <Pressable testID="profile-edit-bio" style={styles.editRow} onPress={() => setField('bio')}>
                 <Text style={styles.editLabel}>个性签名</Text>
                 <Text style={styles.editValue}>{bio || '未设置'}</Text>
@@ -327,7 +331,7 @@ function EditProfileModal({
               <Pressable testID="profile-edit-links" style={styles.editRow} onPress={openLinks}>
                 <Text style={styles.editLabel}>链接</Text>
                 <Text style={styles.editValue} numberOfLines={1}>
-                  {links.length ? (links[0].title || links[0].url) : `undercurrent.app/@${profile.handle}`}
+                  {links.length ? (links[0].title || links[0].url) : '未设置'}
                 </Text>
               </Pressable>
               <Pressable testID="profile-edit-city" style={[styles.editRow, styles.editRowLast]} onPress={() => setField('city')}>
@@ -370,18 +374,24 @@ function EditProfileModal({
                     )}
                   </Pressable>
                 </View>
-                <TextInput
-                  testID="field-input"
-                  autoFocus
-                  multiline={fieldMeta.multi}
-                  style={[styles.fieldInput, fieldMeta.multi && styles.fieldInputMulti]}
-                  value={fieldMeta.value}
-                  onChangeText={fieldMeta.set}
-                  placeholder={fieldMeta.placeholder}
-                  placeholderTextColor={colors.mutedForeground}
-                  maxLength={fieldMeta.max}
-                />
-                <Text style={styles.fieldHint}>{fieldMeta.hint}</Text>
+                {field === 'city' ? (
+                  <RegionPicker value={city || null} onChange={(v) => setCity(v ?? '')} />
+                ) : (
+                  <TextInput
+                    testID="field-input"
+                    autoFocus
+                    autoCapitalize={field === 'handle' ? 'none' : 'sentences'}
+                    autoCorrect={field === 'handle' ? false : undefined}
+                    multiline={fieldMeta.multi}
+                    style={[styles.fieldInput, fieldMeta.multi && styles.fieldInputMulti]}
+                    value={fieldMeta.value}
+                    onChangeText={fieldMeta.set}
+                    placeholder={fieldMeta.placeholder}
+                    placeholderTextColor={colors.mutedForeground}
+                    maxLength={fieldMeta.max}
+                  />
+                )}
+                {fieldMeta.hint ? <Text style={styles.fieldHint}>{fieldMeta.hint}</Text> : null}
                 {error ? <Text style={styles.modalError}>{error}</Text> : null}
               </>
             ) : null}
@@ -428,6 +438,7 @@ function EditProfileModal({
                 </View>
               ))}
             </ScrollView>
+            <Text style={styles.fieldHint}>最多可以添加 8 个链接。</Text>
             {error ? <Text style={styles.modalError}>{error}</Text> : null}
           </View>
 
@@ -470,6 +481,7 @@ function EditProfileModal({
               placeholderTextColor={colors.mutedForeground}
               maxLength={40}
             />
+            <Text style={styles.fieldHint}>链接会显示在你的主页上。</Text>
             {error ? <Text style={styles.modalError}>{error}</Text> : null}
           </View>
         </View>
@@ -534,7 +546,7 @@ export default function MeScreen() {
     const source = tab === 'saved' ? savedPosts : myPosts;
     tiles = source.map((t) => ({
       key: `${tab}-${t.id}`,
-      image: imageUri(t.image || t.attachment?.track?.cover),
+      image: imageUri(t.image || t.images?.[0] || t.attachment?.track?.cover),
       hue: t.author.hue,
       glyph: t.body || '贴',
       likes: t.likes,
@@ -590,10 +602,6 @@ export default function MeScreen() {
                       {[me?.role, me?.city].filter(Boolean).join(' · ')}
                     </Text>
                   ) : null}
-                  <Pressable onPress={share} style={styles.linkRow} hitSlop={4}>
-                    <Link2 size={14} color={colors.mutedForeground} />
-                    <Text style={styles.linkText}>undercurrent.app/@{me?.handle ?? ''}</Text>
-                  </Pressable>
                   {me?.links?.map((link) => (
                     <Pressable
                       key={link.id}
@@ -857,7 +865,7 @@ const styles = StyleSheet.create({
     minHeight: 40,
   },
   fieldInputMulti: { minHeight: 150, textAlignVertical: 'top' },
-  fieldHint: { fontSize: 13, color: colors.mutedForeground, marginTop: 18 },
+  fieldHint: { fontSize: 13, color: colors.mutedForeground, marginTop: 18, textAlign: 'center' },
   fieldHeadSpacer: { width: 20 },
   linkAddRow: {
     flexDirection: 'row',

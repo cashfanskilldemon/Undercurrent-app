@@ -170,7 +170,7 @@ export default function HomeScreen() {
                 <Music2 size={18} color={colors.primary} />
               </Pressable>
               <Pressable onPress={() => openComposer('post')} style={styles.postBtn}>
-                <Text style={styles.postBtnText}>发帖</Text>
+                <Text style={styles.postBtnText}>新建</Text>
               </Pressable>
             </View>
 

@@ -1,6 +1,16 @@
+import {
+  Image as ImageIcon,
+  List,
+  MapPin,
+  MoreHorizontal,
+  Music2,
+  Smile,
+  X,
+} from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image as RNImage,
   Modal,
   Platform,
   Pressable,
@@ -11,10 +21,21 @@ import {
   View,
 } from 'react-native';
 
+import { Avatar } from '@/components/avatar';
+import {
+  ImagePicker,
+  MusicPicker,
+  PlacePicker,
+  PollEditor,
+  QuotePicker,
+  StickerPicker,
+} from '@/components/composer-tools';
 import { colors, radius, space } from '@/constants/theme';
-import { api } from '@/lib/api';
+import { api, API_BASE } from '@/lib/api';
 import { useComposer } from '@/lib/composer';
 import { bumpRefresh } from '@/lib/refresh';
+import { useSession } from '@/lib/session';
+import type { PostItem, Sticker, TrackBrief, UserProfile } from '@/lib/types';
 import { useResource } from '@/lib/use-paged';
 import type { CreatePostPayload, CreateTrackPayload, Meta } from '@/lib/types';
 
@@ -24,12 +45,19 @@ const COVERS = [null, 'cover-1.png', 'cover-2.png', 'cover-3.png', 'cover-4.png'
 /** 全局发帖 / 上传作品弹窗，由 useComposer().openComposer 唤起 */
 export function ComposerDialog() {
   const { open, mode, preset, seq, closeComposer, openComposer } = useComposer();
+  const { userId } = useSession();
   const meta = useResource<Meta>(open ? '/api/meta' : null);
+  const me = useResource<UserProfile>(open && userId != null ? `/api/users/${userId}` : null);
 
   const [body, setBody] = useState('');
   const [channel, setChannel] = useState('闲聊');
   const [tags, setTags] = useState<string[]>([]);
-  const [image, setImage] = useState<string | null>(null);
+  const [images, setImages] = useState<string[]>([]);
+  const [poll, setPoll] = useState<{ durationH: number; options: string[] } | null>(null);
+  const [quoted, setQuoted] = useState<PostItem | null>(null);
+  const [music, setMusic] = useState<TrackBrief | null>(null);
+  const [place, setPlace] = useState<string | null>(null);
+  const [tool, setTool] = useState<'image' | 'sticker' | 'poll' | 'quote' | 'music' | 'place' | null>(null);
 
   const [title, setTitle] = useState('');
   const [genre, setGenre] = useState('Boom Bap');
@@ -40,6 +68,7 @@ export function ComposerDialog() {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [showOptions, setShowOptions] = useState(false);
 
   // 每次打开重置表单，并应用预设频道/标签
   useEffect(() => {
@@ -47,7 +76,12 @@ export function ComposerDialog() {
     setBody('');
     setChannel(preset.channel ?? '闲聊');
     setTags(preset.tag ? [preset.tag] : []);
-    setImage(null);
+    setImages([]);
+    setPoll(null);
+    setQuoted(null);
+    setMusic(null);
+    setPlace(null);
+    setTool(null);
     setTitle('');
     setGenre('Boom Bap');
     setBpm('90');
@@ -55,6 +89,7 @@ export function ComposerDialog() {
     setBlurb('');
     setCover('cover-1.png');
     setError('');
+    setShowOptions(false);
   }, [open, seq, preset.channel, preset.tag]);
 
   function toggleTag(tag: string) {
@@ -69,12 +104,50 @@ export function ComposerDialog() {
     setSaving(true);
     setError('');
     try {
-      const payload: CreatePostPayload = { channel, body: text, tags, image: image ?? undefined };
+      const payload: CreatePostPayload = {
+        channel,
+        body: text,
+        tags,
+        image: images[0] ?? undefined,
+        images: images.length ? images : undefined,
+        quotedPostId: quoted?.id,
+        musicTrackId: music?.id,
+        place: place ?? undefined,
+        poll: poll ?? undefined,
+      };
       await api.post('/api/posts', payload);
       bumpRefresh();
       closeComposer();
     } catch (e) {
       setError(e instanceof Error ? e.message : '发布失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** 图片发布栏点「分享」：带上多图与配文直接提交 */
+  async function submitWithImages(paths: string[], caption: string) {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const payload: CreatePostPayload = {
+        channel,
+        body: caption,
+        tags,
+        image: paths[0] ?? undefined,
+        images: paths.length ? paths : undefined,
+        quotedPostId: quoted?.id,
+        musicTrackId: music?.id,
+        place: place ?? undefined,
+        poll: poll ?? undefined,
+      };
+      await api.post('/api/posts', payload);
+      bumpRefresh();
+      closeComposer();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '发布失败');
+      setTool(null);
     } finally {
       setSaving(false);
     }
@@ -113,43 +186,105 @@ export function ComposerDialog() {
     <Modal visible={open} transparent animationType="fade" onRequestClose={closeComposer}>
       <View style={styles.overlay}>
         <View style={styles.sheet}>
+          {/* Threads 风格顶栏：取消 / 新建串文 / 右侧图标 */}
           <View style={styles.header}>
-            <Text style={styles.title}>{mode === 'post' ? '发一条' : '上传作品'}</Text>
-            <Pressable onPress={closeComposer} hitSlop={8} accessibilityLabel="关闭">
-              <Text style={styles.close}>✕</Text>
+            <Pressable onPress={closeComposer} hitSlop={8}>
+              <Text style={styles.cancel}>取消</Text>
             </Pressable>
+            <Text style={styles.title}>{mode === 'post' ? '新建串文' : '上传作品'}</Text>
+            <View style={styles.headerIcons}>
+              <Pressable onPress={() => openComposer('upload', preset)} hitSlop={8} accessibilityLabel="上传作品">
+                <ImageIcon size={20} color={colors.foreground} strokeWidth={1.9} />
+              </Pressable>
+              <Pressable onPress={closeComposer} hitSlop={8} accessibilityLabel="更多">
+                <MoreHorizontal size={21} color={colors.foreground} strokeWidth={1.9} />
+              </Pressable>
+            </View>
           </View>
 
-          <View style={styles.tabs}>
-            <Pressable
-              onPress={() => openComposer('post', preset)}
-              style={[styles.tab, mode === 'post' && styles.tabActive]}>
-              <Text style={[styles.tabText, mode === 'post' && styles.tabTextActive]}>讨论帖</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => openComposer('upload', preset)}
-              style={[styles.tab, mode === 'upload' && styles.tabActive]}>
-              <Text style={[styles.tabText, mode === 'upload' && styles.tabTextActive]}>上传作品</Text>
-            </Pressable>
-          </View>
+          {mode === 'post' ? (
+            <>
+              <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
+                {/* 发帖人：头像 + 用户名 + 频道 */}
+                <View style={styles.author}>
+                  {me.data ? (
+                    <Avatar name={me.data.name ?? ''} hue={me.data.hue ?? 0} avatar={me.data.avatar} size={40} />
+                  ) : (
+                    <View style={styles.authorPlaceholder} />
+                  )}
+                  <View style={styles.authorMeta}>
+                    <Text style={styles.authorName}>{me.data?.name ?? '我'} <Text style={styles.authorHandle}>· @{me.data?.handle ?? ''}</Text></Text>
+                    <Pressable onPress={() => {
+                      const list = channels.length ? channels : ['闲聊', '作品反馈', '混音母带'];
+                      const i = list.indexOf(channel);
+                      setChannel(list[(i + 1) % list.length] ?? '闲聊');
+                    }}>
+                      <Text style={styles.authorChannel}>{channel} ›</Text>
+                    </Pressable>
+                  </View>
+                </View>
 
-          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
-            {mode === 'post' ? (
-              <>
                 <TextInput
+                  testID="composer-input"
                   style={styles.textarea}
                   value={body}
                   onChangeText={(t) => setBody(t.slice(0, MAX_BODY))}
-                  placeholder="分享一段 beat、求个反馈，或者只是说点什么……"
+                  placeholder="有什么新鲜事吗？"
                   placeholderTextColor={colors.mutedForeground}
                   multiline
                   maxLength={MAX_BODY}
                   autoFocus={Platform.OS === 'web'}
                 />
-                <Text style={styles.count}>{body.length}/{MAX_BODY}</Text>
 
-                <Text style={styles.section}>话题（最多 3 个）</Text>
-                <View style={styles.chips}>
+                {/* 工具栏图标：图片 / 表情 / 列表 / 话题 / 音乐 / 位置 */}
+                <View style={styles.toolbar}>
+                  {/* 1 图片上传 */}
+                  <Pressable
+                    onPress={() => setTool('image')}
+                    hitSlop={8} accessibilityLabel="图片"><ImageIcon size={20} color={colors.mutedForeground} strokeWidth={1.8} /></Pressable>
+                  {/* 2 表情包（公共库，可上传共享） */}
+                  <Pressable onPress={() => setTool('sticker')} hitSlop={8} accessibilityLabel="表情"><Smile size={20} color={colors.mutedForeground} strokeWidth={1.8} /></Pressable>
+                  {/* 3 投票 */}
+                  <Pressable onPress={() => setTool('poll')} hitSlop={8} accessibilityLabel="投票"><List size={20} color={colors.mutedForeground} strokeWidth={1.8} /></Pressable>
+                  {/* 4 引用帖子 */}
+                  <Pressable onPress={() => setTool('quote')} hitSlop={8} accessibilityLabel="引用"><Text style={styles.toolHash}>❝</Text></Pressable>
+                  {/* 5 音乐 */}
+                  <Pressable onPress={() => setTool('music')} hitSlop={8} accessibilityLabel="音乐"><Music2 size={20} color={colors.mutedForeground} strokeWidth={1.8} /></Pressable>
+                  {/* 6 地点 */}
+                  <Pressable onPress={() => setTool('place')} hitSlop={8} accessibilityLabel="位置"><MapPin size={20} color={colors.mutedForeground} strokeWidth={1.8} /></Pressable>
+                </View>
+
+                {/* 已选附件摘要：引用 / 音乐 / 地点 / 投票 */}
+                {(images.length || quoted || music || place || poll) ? (
+                  <View style={styles.attachSummary}>
+                    {quoted ? <Text style={styles.attachTag}>引用 @{quoted.author.handle} <Text style={styles.attachX} onPress={() => setQuoted(null)}>✕</Text></Text> : null}
+                    {music ? <Text style={styles.attachTag}>♪ {music.title} <Text style={styles.attachX} onPress={() => setMusic(null)}>✕</Text></Text> : null}
+                    {place ? <Text style={styles.attachTag}>📍 {place} <Text style={styles.attachX} onPress={() => setPlace(null)}>✕</Text></Text> : null}
+                    {poll ? <Text style={styles.attachTag}>投票 {poll.options.length} 项 <Text style={styles.attachX} onPress={() => setPoll(null)}>✕</Text></Text> : null}
+                  </View>
+                ) : null}
+
+                {/* 已选图片：缩略图预览，点 ✕ 移除 */}
+                {images.length ? (
+                  <View style={styles.attachSummary}>
+                    {images.map((img) => (
+                      <View key={img} style={styles.attachImageWrap}>
+                        <RNImage source={{ uri: img.startsWith('http') ? img : `${API_BASE}${img}` }} style={styles.attachImage} resizeMode="cover" />
+                        <Pressable onPress={() => setImages((prev) => prev.filter((p) => p !== img))} style={styles.attachImageX} hitSlop={6} accessibilityLabel="移除图片">
+                          <X size={13} color="#ffffff" strokeWidth={2.6} />
+                        </Pressable>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {/* 帖子选项：默认收起，点开才展开话题 / 频道 / 配图 */}
+                <Pressable onPress={() => setShowOptions((v) => !v)} style={styles.postOptionsHead}>
+                  <Text style={styles.postOptionsTitle}>帖子选项 {showOptions ? '⌃' : '⌄'}</Text>
+                </Pressable>
+                {showOptions ? (
+                  <>
+                    <ScrollView horizontal style={styles.chips} showsHorizontalScrollIndicator={false}>
                   {tagStats.slice(0, 10).map((t) => (
                     <Pressable
                       key={t.tag}
@@ -160,31 +295,47 @@ export function ComposerDialog() {
                       </Text>
                     </Pressable>
                   ))}
-                </View>
-
-                <Text style={styles.section}>频道</Text>
-                <ScrollView horizontal style={styles.chips} showsHorizontalScrollIndicator={false}>
+                </ScrollView>
+                <ScrollView horizontal style={[styles.chips, styles.chipsRow]} showsHorizontalScrollIndicator={false}>
                   {(channels.length ? channels : ['闲聊', '作品反馈', '混音母带']).map((c) => (
                     <Pressable key={c} onPress={() => setChannel(c)} style={[styles.chip, channel === c && styles.chipActive]}>
                       <Text style={[styles.chipText, channel === c && styles.chipTextActive]}>{c}</Text>
                     </Pressable>
                   ))}
                 </ScrollView>
-
-                <Text style={styles.section}>配图（可选）</Text>
-                <ScrollView horizontal style={styles.covers} showsHorizontalScrollIndicator={false}>
-                  <Pressable onPress={() => setImage(null)} style={[styles.coverItem, image === null && styles.coverActive]}>
+                <ScrollView horizontal style={[styles.covers, styles.chipsRow]} showsHorizontalScrollIndicator={false}>
+                  <Pressable onPress={() => setImages([])} style={[styles.coverItem, images.length === 0 && styles.coverActive]}>
                     <Text style={styles.coverNone}>无图</Text>
                   </Pressable>
                   {COVERS.filter(Boolean).map((c) => (
-                    <Pressable key={c!} onPress={() => setImage(c)} style={[styles.coverItem, image === c && styles.coverActive]}>
+                    <Pressable key={c!} onPress={() => setImages([c!])} style={[styles.coverItem, images.includes(c!) && styles.coverActive]}>
                       <Text style={styles.coverEmoji}>▦</Text>
                     </Pressable>
                   ))}
                 </ScrollView>
-              </>
-            ) : (
-              <>
+                  </>
+                ) : null}
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+              </ScrollView>
+
+              <View style={styles.footer}>
+                <Text style={styles.footerHint}>{body.length}/{MAX_BODY}</Text>
+                <Pressable
+                  testID="composer-submit"
+                  onPress={submitPost}
+                  disabled={saving || !body.trim()}
+                  style={[styles.submit, (saving || !body.trim()) && styles.submitDisabled]}>
+                  {saving ? (
+                    <ActivityIndicator color={colors.primaryForeground} />
+                  ) : (
+                    <Text style={styles.submitText}>发布</Text>
+                  )}
+                </Pressable>
+              </View>
+            </>
+          ) : (
+            <>
+              <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
                 <Text style={styles.section}>作品名</Text>
                 <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="给作品起个名字" placeholderTextColor={colors.mutedForeground} />
 
@@ -219,24 +370,63 @@ export function ComposerDialog() {
                     </Pressable>
                   ))}
                 </ScrollView>
-              </>
-            )}
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+              </ScrollView>
 
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-          </ScrollView>
-
-          <Pressable
-            onPress={mode === 'post' ? submitPost : submitTrack}
-            disabled={saving || !(mode === 'post' ? body.trim() : title.trim())}
-            style={[styles.submit, (saving || !(mode === 'post' ? body.trim() : title.trim())) && styles.submitDisabled]}>
-            {saving ? (
-              <ActivityIndicator color={colors.primaryForeground} />
-            ) : (
-              <Text style={styles.submitText}>{mode === 'post' ? '发布' : '提交'}</Text>
-            )}
-          </Pressable>
+              <Pressable
+                onPress={submitTrack}
+                disabled={saving || !title.trim()}
+                style={[styles.submit, styles.submitStandalone, (saving || !title.trim()) && styles.submitDisabled]}>
+                {saving ? (
+                  <ActivityIndicator color={colors.primaryForeground} />
+                ) : (
+                  <Text style={styles.submitText}>提交</Text>
+                )}
+              </Pressable>
+            </>
+          )}
         </View>
       </View>
+
+      {/* 工具栏二级弹层 */}
+      {tool === 'image' ? (
+        <ImagePicker
+          onClose={() => setTool(null)}
+          profile={me.data}
+          onPick={(paths, caption) => {
+            setImages(paths);
+            setBody(caption);
+            void submitWithImages(paths, caption);
+          }}
+        />
+      ) : null}
+      {tool === 'sticker' ? (
+        <StickerPicker
+          onClose={() => setTool(null)}
+          onPick={(path) => {
+            setBody((prev) => `${prev}${prev ? ' ' : ''}[表情](${path})`);
+            setTool(null);
+          }}
+        />
+      ) : null}
+      {tool === 'poll' ? (
+        <PollEditor value={poll} onChange={(v) => { setPoll(v); setTool(null); }} onClose={() => setTool(null)} />
+      ) : null}
+      {tool === 'quote' ? (
+        <QuotePicker
+          onClose={() => setTool(null)}
+          onPick={(p) => { setQuoted(p); setTool(null); }}
+        />
+      ) : null}
+      {tool === 'music' ? (
+        <MusicPicker
+          onClose={() => setTool(null)}
+          onPick={(t) => { setMusic(t); setTool(null); }}
+        />
+      ) : null}
+      {tool === 'place' ? (
+        <PlacePicker value={place} onChange={setPlace} onClose={() => setTool(null)} />
+      ) : null}
     </Modal>
   );
 }
@@ -251,7 +441,7 @@ const styles = StyleSheet.create({
   },
   sheet: {
     width: '100%',
-    maxWidth: 520,
+    maxWidth: 540,
     maxHeight: '90%',
     backgroundColor: colors.card,
     borderRadius: radius.xl,
@@ -259,26 +449,47 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     overflow: 'hidden',
   },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12 },
-  title: { fontSize: 18, fontWeight: '700', color: colors.foreground },
-  close: { fontSize: 18, color: colors.mutedForeground },
-  tabs: { flexDirection: 'row', marginHorizontal: 20, marginBottom: 14, backgroundColor: colors.input, borderRadius: radius.lg, padding: 3 },
-  tab: { flex: 1, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-  tabActive: { backgroundColor: colors.primary },
-  tabText: { fontSize: 14, fontWeight: '600', color: colors.mutedForeground },
-  tabTextActive: { color: colors.primaryForeground, fontWeight: '700' },
-  body: { paddingHorizontal: 20, maxHeight: 460 },
-  textarea: { minHeight: 110, backgroundColor: colors.input, borderRadius: radius.lg, padding: 14, fontSize: 14, color: colors.foreground, textAlignVertical: 'top' },
-  count: { alignSelf: 'flex-end', fontSize: 12, color: colors.mutedForeground, marginVertical: 6 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  cancel: { fontSize: 15, color: colors.mutedForeground },
+  title: { fontSize: 16, fontWeight: '700', color: colors.foreground },
+  headerIcons: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  author: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 18 },
+  authorPlaceholder: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accent },
+  authorMeta: { flex: 1, gap: 3 },
+  authorName: { fontSize: 14.5, fontWeight: '700', color: colors.foreground },
+  authorHandle: { fontSize: 13, fontWeight: '400', color: colors.mutedForeground },
+  authorChannel: { fontSize: 12.5, color: colors.mutedForeground },
+  body: { paddingHorizontal: 20, maxHeight: 460, marginTop: 14 },
+  textarea: { minHeight: 120, fontSize: 16, lineHeight: 24, color: colors.foreground, textAlignVertical: 'top', padding: 0 },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 20, paddingVertical: 14, marginTop: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  toolHash: { fontSize: 21, fontWeight: '600', color: colors.mutedForeground, lineHeight: 22 },
+  attachSummary: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 10 },
+  attachTag: { fontSize: 12, color: colors.mutedForeground, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.accent, overflow: 'hidden' },
+  attachX: { color: colors.foreground, fontWeight: '700' },
+  /* 已选图片缩略图：圆角小图 + 右上角移除 */
+  attachImageWrap: { marginTop: 10, alignSelf: 'flex-start', width: 132, height: 132, borderRadius: 12, overflow: 'hidden', position: 'relative', backgroundColor: colors.accent },
+  attachImage: { width: '100%', height: '100%' },
+  attachImageX: { position: 'absolute', top: 6, right: 6, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
+  postOptionsHead: { paddingTop: 16, paddingBottom: 6 },
+  postOptionsTitle: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground },
+  chipsRow: { marginTop: 10 },
   section: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground, marginTop: 14, marginBottom: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { paddingHorizontal: 12, height: 30, borderRadius: radius.full, borderWidth: 1, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
-  chipActive: { backgroundColor: colors.accent, borderColor: colors.primary },
+  chipActive: { backgroundColor: colors.elevated, borderColor: colors.borderStrong },
   chipText: { fontSize: 13, color: colors.mutedForeground },
-  chipTextActive: { color: colors.primary, fontWeight: '600' },
+  chipTextActive: { color: colors.foreground, fontWeight: '600' },
   covers: { flexDirection: 'row', gap: 8 },
   coverItem: { width: 56, height: 56, borderRadius: radius.md, borderWidth: 2, borderColor: 'transparent', backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
-  coverActive: { borderColor: colors.primary },
+  coverActive: { borderColor: colors.foreground },
   coverNone: { fontSize: 12, color: colors.mutedForeground },
   coverEmoji: { fontSize: 26, color: colors.mutedForeground },
   input: { height: 42, backgroundColor: colors.input, borderRadius: radius.md, paddingHorizontal: 12, fontSize: 14, color: colors.foreground },
@@ -286,7 +497,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12 },
   col: { flex: 1 },
   error: { color: colors.destructive, fontSize: 13, marginTop: 12 },
-  submit: { height: 46, margin: 20, marginTop: 16, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  footerHint: { fontSize: 12.5, color: colors.mutedForeground },
+  submit: { height: 36, paddingHorizontal: 24, borderRadius: 8, backgroundColor: colors.foreground, alignItems: 'center', justifyContent: 'center' },
+  submitStandalone: { margin: 20, marginTop: 16, height: 46, alignSelf: 'stretch' },
   submitDisabled: { backgroundColor: colors.accent },
-  submitText: { fontSize: 16, fontWeight: '700', color: colors.primaryForeground },
+  submitText: { fontSize: 14, fontWeight: '600', color: colors.background },
 });

@@ -40,6 +40,12 @@ export interface PostItem {
   attachment?: Attachment | null;
   /** 配图文件名，对应 api 模块拼出的 /img/xxx */
   image?: string | null;
+  /** 全部配图（多图发帖），单图时与 image 同值 */
+  images?: string[] | null;
+  quotedPost?: { id: number; authorName: string; authorHandle: string; body: string } | null;
+  musicTrackId?: number | null;
+  place?: string | null;
+  pollId?: number | null;
   createdAt: string;
   liked: boolean;
   saved: boolean;
@@ -245,8 +251,34 @@ export interface CreatePostPayload {
   body: string;
   tags?: string[];
   image?: string;
+  /** 全部配图（多图发帖），首图与 image 一致 */
+  images?: string[];
   attachmentKind?: 'track' | 'plugin';
   attachmentTrackId?: number;
+  quotedPostId?: number;
+  musicTrackId?: number;
+  place?: string;
+  poll?: { durationH: number; options: string[] };
+}
+
+/** 公共表情包 */
+export interface Sticker {
+  id: number;
+  uploaderId: number;
+  name: string | null;
+  image: string;
+  createdAt: string;
+}
+
+/** 投票详情 */
+export interface PollDetail {
+  id: number;
+  postId: number;
+  durationH: number;
+  endsAt: string;
+  hoursLeft: number;
+  options: { id: number; label: string; votes: number }[];
+  voted: boolean;
 }
 
 /** 上传作品入参 */

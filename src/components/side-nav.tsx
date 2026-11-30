@@ -190,7 +190,7 @@ export function SideNav() {
       </View>
 
       <NavRow
-        label="发帖"
+        label="新建"
         Icon={PenLine}
         variant="compose"
         active={false}

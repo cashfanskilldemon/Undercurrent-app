@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
 import { BadgeCheck, Play } from 'lucide-react-native';
-import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image as RNImage, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ActionBar } from '@/components/action-bar';
 import { Avatar } from '@/components/avatar';
+import { API_BASE } from '@/lib/api';
 import { colors, icon, radius, space, type } from '@/constants/theme';
 import { formatDuration, relativeTime } from '@/lib/format';
 import type { PostItem } from '@/lib/types';
@@ -58,6 +59,24 @@ export function PostCard({ post }: { post: PostItem }) {
               <Text key={t} style={styles.tag}>
                 #{t}
               </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {/* 多图：1 张整幅，2 张两列，3 张及以上三列网格（最多 9 张） */}
+        {(post.images?.length ?? (post.image ? 1 : 0)) > 0 ? (
+          <View style={styles.imageGrid}>
+            {(post.images ?? [post.image!]).slice(0, 9).map((img) => (
+              <RNImage
+                key={img}
+                source={{ uri: img.startsWith('http') ? img : `${API_BASE}${img}` }}
+                style={[
+                  styles.imageCell,
+                  (post.images?.length ?? 1) === 1 && styles.imageCellSingle,
+                  (post.images?.length ?? 0) === 2 && styles.imageCellHalf,
+                ]}
+                resizeMode="cover"
+              />
             ))}
           </View>
         ) : null}
@@ -125,6 +144,10 @@ const styles = StyleSheet.create({
   /** 正文：14px / 细体，行高收紧 */
   body: { ...type.body, fontSize: 14, lineHeight: 20, fontWeight: '300', color: colors.strong, marginTop: 3 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
+  imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 10, borderRadius: 12, overflow: 'hidden' },
+  imageCell: { width: '32%', aspectRatio: 1, backgroundColor: colors.accent, flexGrow: 1 },
+  imageCellSingle: { width: '100%', aspectRatio: 1.25 },
+  imageCellHalf: { width: '49.2%' },
   tag: { fontSize: 13, lineHeight: 18, color: colors.primary },
   attach: {
     flexDirection: 'row',

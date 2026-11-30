@@ -469,3 +469,26 @@ body::-webkit-scrollbar,
 [data-testid='profile-edit-modal'] {
   transition: height 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* 省市区选择器输入框：胶囊内部不要浏览器默认方框 */
+[data-testid='region-manual-input'],
+[data-testid='region-search-input'],
+[data-testid='region-manual-input']:focus,
+[data-testid='region-search-input']:focus,
+[data-testid='region-manual-input']:focus-visible,
+[data-testid='region-search-input']:focus-visible {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+/* Threads 风格发帖正文：无边框、无聚焦外框 */
+[data-testid='composer-input'],
+[data-testid='composer-input']:focus,
+[data-testid='composer-input']:focus-visible {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
