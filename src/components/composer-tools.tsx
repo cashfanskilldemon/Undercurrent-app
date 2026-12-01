@@ -100,7 +100,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     return () => { alive = false; };
   }, [preview]);
 
-  /** 是否原版模式：图片完整显示（contain）、无裁剪框、导出原图 */
+  /** 是否原版模式：不画裁剪框，但图片依旧 cover 铺满整个窗口 */
   const isRaw = ratio === null;
   /** 裁剪框宽高比（选了比例才有框） */
   const frameRatio = ratio ?? 1;
@@ -109,19 +109,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const fH = isRaw ? canvas.h : fW / frameRatio;
   const fX = (canvas.w - fW) / 2;
   const fY = (canvas.h - fH) / 2;
-  /** 原版 contain 完整显示；选了比例按 cover 铺满整个画布（全出血） */
-  const scale = natural && canvas.w > 0
-    ? isRaw
-      ? Math.min(canvas.w / natural.w, canvas.h / natural.h)
-      : Math.max(canvas.w / natural.w, canvas.h / natural.h)
-    : 0;
+  /** 图片始终按 cover 铺满整个画布（全出血，圆角处也占满） */
+  const scale = natural && canvas.w > 0 ? Math.max(canvas.w / natural.w, canvas.h / natural.h) : 0;
   const dispW = natural ? natural.w * scale : 0;
   const dispH = natural ? natural.h * scale : 0;
 
-  /** 把位移限制在图片仍盖住裁剪框的范围内；原版固定居中不可拖 */
+  /** 把位移限制在图片仍盖住裁剪框的范围内（图片始终铺满裁剪框） */
   const clampOffset = (o: { x: number; y: number }) => {
-    if (!canvas.w || !dispW) return { x: 0, y: 0 };
-    if (isRaw) return { x: (canvas.w - dispW) / 2, y: (canvas.h - dispH) / 2 };
+    if (!fW || !dispW) return { x: 0, y: 0 };
     return {
       x: Math.min(fX, Math.max(fX + fW - dispW, o.x)),
       y: Math.min(fY, Math.max(fY + fH - dispH, o.y)),
@@ -130,11 +125,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   /** 尺寸变化（换图 / 切比例 / 画布缩放）后图片居中于裁剪框 */
   useEffect(() => {
-    if (!canvas.w || !dispW) return;
-    setOffset(isRaw
-      ? { x: (canvas.w - dispW) / 2, y: (canvas.h - dispH) / 2 }
-      : { x: fX - (dispW - fW) / 2, y: fY - (dispH - fH) / 2 });
-  }, [natural, isRaw, frameRatio, fW, fH, fX, fY, dispW, dispH, canvas.w, canvas.h]);
+    if (!fW || !dispW) return;
+    setOffset({ x: fX - (dispW - fW) / 2, y: fY - (dispH - fH) / 2 });
+  }, [natural, frameRatio, fW, fH, fX, fY, dispW, dispH]);
 
   /** 图片 200ms 渐显（INS 同款）：每次换图重新播 */
   const fade = useRef(new Animated.Value(0)).current;
@@ -180,7 +173,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [stage, publishFade]);
 
-  /** 继续：原版直接传原图；选了比例按当前可见区域裁出最终图，队列有下一张就接着裁，没有就进发布栏 */
+  /** 继续：按当前可见区域裁出最终图，队列有下一张就接着裁，没有就进右侧发布栏 */
   const applyCropAndNext = async () => {
     if (!preview || !natural || busy) return;
     setBusy(true); setError('');
@@ -190,7 +183,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       sw: fW / scale,
       sh: fH / scale,
     };
-    const cropped = isRaw ? preview : await cropImageDataUrl(preview, ratio, area);
+    const cropped = await cropImageDataUrl(preview, ratio, area);
     const res = await uploadDataUrl('/api/composer/image', cropped, fileName);
     if (!(res.ok && res.path)) {
       setBusy(false);
