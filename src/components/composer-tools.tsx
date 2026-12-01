@@ -14,6 +14,8 @@ type SheetProps = { onClose: () => void };
 /** 一次发帖最多上传的图片数 */
 const MAX_IMAGES = 9;
 
+type Photo = { key: string; dataUrl: string; fileName: string; path?: string };
+
 /** 裁剪比例选项：null 表示原版不裁 */
 const RATIOS: { label: string; value: number | null }[] = [
   { label: '原版', value: null },
@@ -54,19 +56,25 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   onPick: (paths: string[], caption: string) => void;
   profile?: { name: string; hue: number; avatar?: string | null } | null;
 }) {
-  const [preview, setPreview] = useState<string | null>(null);
-  /** 已裁剪并上传完的图（本地路径列表，顺序即发帖顺序） */
-  const [picked, setPicked] = useState<string[]>([]);
-  /** 待裁剪队列：多选时除第一张外的剩余图 */
-  const [queue, setQueue] = useState<{ dataUrl: string; fileName: string }[]>([]);
+  /**
+   * 所有图片的有序数组（顺序即发帖顺序，不因选图而变）。
+   * dataUrl 用于预览/裁剪；上传成功后写回 path。
+   */
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  /** 当前正在编辑的那张在 photos 中的索引；点缩略图只改它，不动数组顺序 */
+  const [currentIdx, setCurrentIdx] = useState(0);
   /** add=选图 / crop 阶段；publish=右侧发布栏 */
   const [stage, setStage] = useState<'add' | 'publish'>('add');
   /** 发布栏当前预览的第几张 */
   const [activeIdx, setActiveIdx] = useState(0);
   const [caption, setCaption] = useState('');
-  const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** 由 photos 派生：当前编辑图与已上传路径列表 */
+  const current = photos[currentIdx];
+  const preview = current?.dataUrl ?? null;
+  const fileName = current?.fileName ?? '';
+  const picked = photos.filter((p) => p.path).map((p) => p.path!);
   /** 裁剪比例：null=原版 */
   const [ratio, setRatio] = useState<number | null>(null);
   /** 原图像素尺寸，拖拽边界与裁剪区域换算要用 */
@@ -80,23 +88,24 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   const choose = async () => {
     setError('');
-    const used = picked.length + (preview ? 1 : 0) + queue.length;
-    const remain = MAX_IMAGES - used;
+    const remain = MAX_IMAGES - photos.length;
     if (remain <= 0) { setError('最多上传 9 张图片'); return; }
     const res = await pickImageDataUrls();
     if (!res.ok) { setError(res.error ?? ''); return; }
     const all = res.items!;
     const items = all.slice(0, remain);
     if (all.length > remain) setError('最多上传 9 张图片');
-    if (!preview) {
-      // 拖放层：第一张作当前编辑图，其余进队列
-      setPreview(items[0].dataUrl);
-      setFileName(items[0].fileName);
-      setQueue(items.slice(1));
-    } else {
-      // 裁剪页点「+」：追加到队列尾部，正在编辑的那张不动
-      setQueue((prev) => [...prev, ...items]);
-    }
+    const added = items.map((it, i) => ({
+      key: `${Date.now()}-${i}`,
+      dataUrl: it.dataUrl,
+      fileName: it.fileName,
+    }));
+    setPhotos((prev) => {
+      const next = [...prev, ...added];
+      // 第一张选图时把当前索引指向新插入的第一张
+      if (!prev.length) setCurrentIdx(0);
+      return next;
+    });
     setRatio(null);
     setShowRatio(false);
   };
@@ -187,7 +196,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [stage, publishFade]);
 
-  /** 继续：按当前可见区域裁出最终图，队列有下一张就接着裁，没有就进右侧发布栏 */
+  /** 继续：裁当前图并上传写回 path，自动移到下一张未上传的；全部处理完进发布栏 */
   const applyCropAndNext = async () => {
     if (!preview || !natural || busy) return;
     setBusy(true); setError('');
@@ -204,54 +213,43 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       setError(res.error ?? '上传失败');
       return;
     }
-    setPicked((prev) => [...prev, res.path!]);
+    const nextIdx = photos.findIndex((p, i) => i > currentIdx && !p.path);
+    setPhotos((prev) => prev.map((p, i) => i === currentIdx ? { ...p, path: res.path! } : p));
     setBusy(false);
-    if (queue.length) {
-      const [next, ...rest] = queue;
-      setQueue(rest);
+    if (nextIdx >= 0) {
+      setCurrentIdx(nextIdx);
       setNatural(null);
       setOffset({ x: 0, y: 0 });
-      setPreview(next.dataUrl);
-      setFileName(next.fileName);
       setRatio(null);
       setShowRatio(false);
     } else {
-      setPreview(null);
-      setFileName('');
       setActiveIdx(0);
       setStage('publish');
     }
   };
 
-  /** 返回：丢掉当前裁剪中的图；已上传的保留，回到拖放层 */
+  /** 返回：清空所有图，回到拖放层 */
   const closeCrop = () => {
-    setPreview(null);
-    setFileName('');
+    setPhotos([]);
+    setCurrentIdx(0);
     setRatio(null);
     setNatural(null);
     setShowRatio(false);
     setOffset({ x: 0, y: 0 });
   };
 
-  /** 完成：当前图 + 队列剩余图全部上传，进右侧发布栏 */
+  /** 完成：所有图（含当前）逐张上传写回 path，进发布栏 */
   const confirm = async () => {
     if (busy) return;
     setBusy(true); setError('');
-    const list = [...picked];
-    if (preview) {
-      const res = await uploadDataUrl('/api/composer/image', preview, fileName);
+    const next = [...photos];
+    for (let i = 0; i < next.length; i++) {
+      if (next[i].path) continue;
+      const res = await uploadDataUrl('/api/composer/image', next[i].dataUrl, next[i].fileName);
       if (!(res.ok && res.path)) { setBusy(false); setError(res.error ?? '上传失败'); return; }
-      list.push(res.path);
+      next[i] = { ...next[i], path: res.path };
     }
-    for (const item of queue) {
-      const res = await uploadDataUrl('/api/composer/image', item.dataUrl, item.fileName);
-      if (!(res.ok && res.path)) { setBusy(false); setError(res.error ?? '上传失败'); return; }
-      list.push(res.path);
-    }
-    setPicked(list);
-    setQueue([]);
-    setPreview(null);
-    setFileName('');
+    setPhotos(next);
     setActiveIdx(0);
     setBusy(false);
     setStage('publish');
@@ -265,45 +263,37 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   };
 
   const thumbUri = (src: string) => src.startsWith('http') || src.startsWith('data:') ? src : `${API_BASE}${src}`;
-  /** 缩略图序列：已上传 + 当前编辑（高亮）+ 待处理队列 */
-  const thumbList: { key: string; uri: string; kind: 'done' | 'current' | 'queued'; index: number }[] = [
-    ...picked.map((p, i) => ({ key: `d${i}`, uri: thumbUri(p), kind: 'done' as const, index: i })),
-    ...(preview ? [{ key: 'cur', uri: thumbUri(preview), kind: 'current' as const, index: -1 }] : []),
-    ...queue.map((q, i) => ({ key: `q${i}`, uri: thumbUri(q.dataUrl), kind: 'queued' as const, index: i })),
-  ];
-  /** 点待处理缩略图：与当前编辑图互换，切到那张 */
+  /** 点缩略图：只把选择框移到那张（改索引），数组顺序不动 */
   const switchTo = (i: number) => {
-    if (i < 0 || i >= queue.length || !preview || busy) return;
-    const arr = [...queue];
-    arr[i] = { dataUrl: preview, fileName };
-    const next = queue[i];
-    setQueue(arr);
-    setPreview(next.dataUrl);
-    setFileName(next.fileName);
+    if (i < 0 || i >= photos.length || i === currentIdx || busy) return;
+    setCurrentIdx(i);
     setRatio(null); setNatural(null); setShowRatio(false);
+    setOffset({ x: 0, y: 0 });
   };
-  /** 右侧翻页箭头：当前图排到队尾，取队首继续编辑 */
+  /** 右侧翻页箭头：选择框移到下一张，循环 */
   const nextImage = () => {
-    if (!queue.length || !preview || busy) return;
-    const [next, ...rest] = queue;
-    setQueue([...rest, { dataUrl: preview, fileName }]);
-    setPreview(next.dataUrl);
-    setFileName(next.fileName);
-    setRatio(null); setNatural(null); setShowRatio(false);
+    if (photos.length < 2 || busy) return;
+    switchTo((currentIdx + 1) % photos.length);
   };
-  /** 移除已上传的第 i 张（缩略图右上角 ✕） */
-  const removePicked = (i: number) => {
-    setPicked((prev) => prev.filter((_, idx) => idx !== i));
+  /** 移除第 i 张（缩略图右上角 ✕） */
+  const removeAt = (i: number) => {
+    if (busy) return;
+    setPhotos((prev) => prev.filter((_, idx) => idx !== i));
+    if (i < currentIdx) setCurrentIdx((v) => v - 1);
+    else if (i === currentIdx) setCurrentIdx((v) => Math.min(v, photos.length - 2));
   };
-  /** 拖动排序：拖起第 from 张，放到第 to 张位置 */
+  /** 拖动排序：拖起第 from 张，放到第 to 张位置；选择框跟着被拖的那张走 */
   const dragIdx = useRef<number | null>(null);
   const reorder = (from: number, to: number) => {
-    setPicked((prev) => {
+    setPhotos((prev) => {
       const next = [...prev];
       const [m] = next.splice(from, 1);
       next.splice(to, 0, m);
       return next;
     });
+    if (currentIdx === from) setCurrentIdx(to);
+    else if (from < currentIdx && to >= currentIdx) setCurrentIdx((v) => v - 1);
+    else if (from > currentIdx && to <= currentIdx) setCurrentIdx((v) => v + 1);
   };
   /** 缩略图的 web 拖拽属性（原生端忽略） */
   const dragProps = (i: number) => (Platform.OS === 'web'
@@ -496,26 +486,26 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             </Pressable>
           </View>
 
-          {/* 右下角缩略图条（INS 同款）：已传 + 当前高亮 + 待处理，✕ 移除，+ 加图 */}
+          {/* 右下角缩略图条（INS 同款）：顺序固定，点哪张只移选择框 */}
           {error ? <Text style={s.cropError}>{error}</Text> : null}
-          {/* 右侧翻页箭头：多张时切下一张编辑 */}
-          {queue.length > 0 ? (
+          {/* 右侧翻页箭头：多张时把选择框移到下一张 */}
+          {photos.length > 1 ? (
             <Pressable onPress={nextImage} style={s.cropNext} hitSlop={8} accessibilityLabel="下一张">
               <ArrowRight size={17} color="#ffffff" strokeWidth={2.4} />
             </Pressable>
           ) : null}
           <View style={s.cropDockWrap} pointerEvents="box-none">
             <View style={s.cropDock}>
-              {thumbList.map((t) => (
+              {photos.map((p, i) => (
                 <Pressable
-                  key={t.key}
-                  onPress={t.kind === 'queued' ? () => switchTo(t.index) : undefined}
-                  style={[s.thumbBox, t.kind === 'current' && s.thumbActive]}
-                  {...(t.kind === 'done' ? dragProps(t.index) : {})}>
-                  <RNImage source={{ uri: t.uri }} style={s.thumbImg} resizeMode="cover" />
-                  {t.kind !== 'current' ? <View pointerEvents="none" style={s.thumbDim} /> : null}
-                  {t.kind === 'done' ? (
-                    <Pressable onPress={() => removePicked(t.index)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
+                  key={p.key}
+                  onPress={() => switchTo(i)}
+                  style={[s.thumbBox, i === currentIdx && s.thumbActive]}
+                  {...dragProps(i)}>
+                  <RNImage source={{ uri: thumbUri(p.path ?? p.dataUrl) }} style={s.thumbImg} resizeMode="cover" />
+                  {i !== currentIdx ? <View pointerEvents="none" style={s.thumbDim} /> : null}
+                  {p.path ? (
+                    <Pressable onPress={() => removeAt(i)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
                       <X size={11} color="#ffffff" strokeWidth={2.6} />
                     </Pressable>
                   ) : null}
