@@ -51,19 +51,30 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   );
 }
 
-/** 缩放滑动条：1~3 倍，横向拖动。Web 走原生 pointer 事件（可点可拖 + 指针捕获），原生端用 PanResponder 兜底 */
+/** 缩放滑动条（INS 同款胶囊）：1~3 倍。Web 走原生 pointer 事件，拖动用 rAF 合帧保跟手；原生端 PanResponder 兜底 */
 function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const trackRef = useRef<any>(null);
   const dragging = useRef(false);
+  const rafRef = useRef(0);
+  const pendingX = useRef(0);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  /** 按指针的屏幕 X 与轨道实际矩形换算倍数 */
-  const applyFromX = (clientX: number, el: any) => {
-    const rect = el?.getBoundingClientRect?.();
+  /** 按指针屏幕 X 与胶囊实际矩形换算倍数（连续值，不量化） */
+  const apply = (clientX: number) => {
+    const rect = trackRef.current?.getBoundingClientRect?.();
     if (!rect || !rect.width) return;
     const pct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    onChangeRef.current(Math.round((1 + pct * 2) * 10) / 10);
+    onChangeRef.current(1 + pct * 2);
+  };
+  /** 拖动中 rAF 合帧：pointermove 每秒可触发上百次，每屏帧只渲染一次才跟手 */
+  const scheduleApply = (clientX: number) => {
+    pendingX.current = clientX;
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      apply(pendingX.current);
+    });
   };
 
   useEffect(() => {
@@ -74,12 +85,12 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
       e.stopPropagation();
       dragging.current = true;
       try { el.setPointerCapture(e.pointerId); } catch (_err) { /* 忽略 */ }
-      applyFromX(e.clientX, el);
+      apply(e.clientX);
     };
     const move = (e: PointerEvent) => {
       if (!dragging.current) return;
       e.stopPropagation();
-      applyFromX(e.clientX, el);
+      scheduleApply(e.clientX);
     };
     const up = (e: PointerEvent) => {
       if (!dragging.current) return;
@@ -92,6 +103,7 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
     return () => {
+      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
@@ -104,7 +116,7 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
     trackRef.current?.measure((_x: number, _y: number, w: number, _h: number, px: number) => {
       if (!w) return;
       const pct = Math.min(1, Math.max(0, (moveX - px) / w));
-      onChangeRef.current(Math.round((1 + pct * 2) * 10) / 10);
+      onChangeRef.current(1 + pct * 2);
     });
   };
   const nativeResponder = useRef(PanResponder.create({
@@ -114,19 +126,16 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
     onPanResponderMove: (_e, g) => { if (Platform.OS !== 'web') nativeUpdate(g.moveX); },
   })).current;
 
-  const knobPct = (value - 1) / 2;
+  /** 胶囊内轨道几何：左右各留 14px，中段为轨道 */
+  const knobX = 14 + ((value - 1) / 2) * (112 - 28);
   return (
-    <View style={s.zoomSliderRow}>
-      <Text style={s.zoomSliderLabel}>100%</Text>
-      <View
-        ref={trackRef}
-        style={s.zoomSliderTrack}
-        {...(Platform.OS === 'web' ? {} : nativeResponder.panHandlers)}>
-        <View style={s.zoomSliderRail} />
-        <View style={[s.zoomSliderFill, { width: `${knobPct * 100}%` as any }]} />
-        <View style={[s.zoomSliderKnob, { left: `${knobPct * 100}%` as any }]} />
-      </View>
-      <Text style={s.zoomSliderLabel}>300%</Text>
+    <View
+      ref={trackRef}
+      style={s.zoomSliderTrack}
+      {...(Platform.OS === 'web' ? {} : nativeResponder.panHandlers)}>
+      <View style={s.zoomSliderRail} />
+      <View style={[s.zoomSliderFill, { width: knobX - 14 }]} />
+      <View style={[s.zoomSliderKnob, { left: knobX }]} />
     </View>
   );
 }
@@ -269,21 +278,36 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const toolDockRef = useRef<any>(null);
 
   /**
-   * 菜单展开时，点按钮之外的任何区域都收起菜单（捕获阶段，覆盖画布、头部、缩略图、面板外）。
-   * 用 document 级监听而不是 PanResponder：后者用 useRef 只创建一次，回调闭包拿不到最新 state。
+   * 菜单展开时，点工具区（按钮/菜单/滑动条）之外任何区域都收起菜单。
+   * 判定不靠 contains/data 属性：document 捕获先记下待定关闭，事件传播经过 toolDock 时打标记，
+   * 传播结束（setTimeout 0，同一事件循环）后检查标记——经过工具区就不收，否则收。
    */
+  const insideToolRef = useRef(false);
+  const closePendingRef = useRef(0);
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     if (!showRatio && !showZoom) return;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.('[data-uc-tool]')) return;
-      if (toolDockRef.current?.contains?.(t)) return;
-      setShowRatio(false);
-      setShowZoom(false);
+    const dock = toolDockRef.current;
+    const markInside = () => { insideToolRef.current = true; };
+    if (dock && typeof dock.addEventListener === 'function') {
+      dock.addEventListener('pointerdown', markInside, true);
+    }
+    const onDown = () => {
+      insideToolRef.current = false;
+      if (closePendingRef.current) clearTimeout(closePendingRef.current);
+      closePendingRef.current = window.setTimeout(() => {
+        closePendingRef.current = 0;
+        if (!insideToolRef.current) { setShowRatio(false); setShowZoom(false); }
+      }, 0);
     };
     document.addEventListener('pointerdown', onDown, true);
-    return () => document.removeEventListener('pointerdown', onDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      if (dock && typeof dock.removeEventListener === 'function') {
+        dock.removeEventListener('pointerdown', markInside, true);
+      }
+      if (closePendingRef.current) { clearTimeout(closePendingRef.current); closePendingRef.current = 0; }
+    };
   }, [showRatio, showZoom]);
 
   /** 缩放：以 0.1 为步长，范围 1~3 */
@@ -616,7 +640,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               pointerEvents: showZoom ? 'auto' : 'none',
             }]}>
               <View style={s.zoomMenu}>
-                <Text style={s.zoomMenuText}>{Math.round(zoom * 100)}%</Text>
                 <ZoomSlider value={zoom} onChange={setZoomValue} />
               </View>
             </Animated.View>
@@ -984,14 +1007,11 @@ const s = StyleSheet.create({
   toolDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 20 },
   toolRow: { flexDirection: 'row', gap: 8 },
   menuPop: { position: 'absolute', bottom: 42, left: 0, transformOrigin: 'bottom left' as any, zIndex: 22 },
-  zoomMenu: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8 },
-  zoomMenuText: { fontSize: 12.5, color: colors.foreground, minWidth: 34, textAlign: 'center' },
-  zoomSliderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  zoomSliderLabel: { fontSize: 10, color: colors.mutedForeground },
-  zoomSliderTrack: { width: 150, height: 22, position: 'relative', justifyContent: 'center' },
-  zoomSliderRail: { position: 'absolute', left: 0, right: 0, top: 9, height: 4, borderRadius: 2, backgroundColor: colors.accent },
-  zoomSliderFill: { position: 'absolute', left: 0, top: 9, height: 4, borderRadius: 2, backgroundColor: colors.foreground },
-  zoomSliderKnob: { position: 'absolute', top: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: colors.foreground, marginLeft: -8 },
+  zoomMenu: { alignItems: 'center' },
+  zoomSliderTrack: { width: 112, height: 24, borderRadius: 12, backgroundColor: 'rgba(28,28,28,0.92)', position: 'relative' },
+  zoomSliderRail: { position: 'absolute', left: 14, right: 14, top: 11, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.35)' },
+  zoomSliderFill: { position: 'absolute', left: 14, top: 11, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.95)' },
+  zoomSliderKnob: { position: 'absolute', top: 6, width: 12, height: 12, borderRadius: 6, backgroundColor: '#ffffff', marginLeft: -6 },
   /* 右下角缩略图条（INS 同款） */
   cropDockWrap: { position: 'absolute', right: 14, bottom: 14, alignItems: 'flex-end', zIndex: 10 },
   thumbsOpenBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(20,20,20,0.88)', alignItems: 'center', justifyContent: 'center' },
