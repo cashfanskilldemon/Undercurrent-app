@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Music2, Plus, Search, Upload, X } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Minus, Music2, Plus, Search, Upload, X, ZoomIn } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -85,6 +85,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const [canvas, setCanvas] = useState({ w: 0, h: 0 });
   /** 比例菜单是否展开（默认收起，点左下按钮才出） */
   const [showRatio, setShowRatio] = useState(false);
+  /** 缩放面板是否展开 */
+  const [showZoom, setShowZoom] = useState(false);
+  /** 图片放大倍数（1 = cover 铺满基准，最大 3） */
+  const [zoom, setZoom] = useState(1);
   /** 底部缩略图总览是否展开（点画布/比例按钮时自动收起） */
   const [showThumbs, setShowThumbs] = useState(true);
 
@@ -134,8 +138,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const fH = isRaw ? canvas.h : fW / frameRatio;
   const fX = (canvas.w - fW) / 2;
   const fY = (canvas.h - fH) / 2;
-  /** 图片始终按 cover 铺满整个画布（全出血，圆角处也占满） */
-  const scale = natural && canvas.w > 0 ? Math.max(canvas.w / natural.w, canvas.h / natural.h) : 0;
+  /** 图片按 cover 铺满画布；zoom 在此基础上放大（1 起，只允许放大不允许缩小露边） */
+  const baseScale = natural && canvas.w > 0 ? Math.max(canvas.w / natural.w, canvas.h / natural.h) : 0;
+  const scale = baseScale * zoom;
   const dispW = natural ? natural.w * scale : 0;
   const dispH = natural ? natural.h * scale : 0;
 
@@ -152,7 +157,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   useEffect(() => {
     if (!fW || !dispW) return;
     setOffset({ x: fX - (dispW - fW) / 2, y: fY - (dispH - fH) / 2 });
-  }, [natural, frameRatio, fW, fH, fX, fY, dispW, dispH]);
+  }, [natural, frameRatio, fW, fH, fX, fY, dispW, dispH, zoom]);
 
   /** 图片 200ms 渐显（INS 同款）：每次换图重新播 */
   const fade = useRef(new Animated.Value(0)).current;
@@ -166,6 +171,11 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const pickRatio = (r: number | null) => {
     setRatio(r);
     setShowRatio(false);
+    setZoom(1);
+  };
+  /** 缩放：以 0.1 为步长，范围 1~3 */
+  const stepZoom = (delta: number) => {
+    setZoom((z) => Math.min(3, Math.max(1, Math.round((z + delta) * 10) / 10)));
   };
 
   // 拖动：PanResponder 处理手势，位移实时跟手。回调里读 ref，避免闭包拿到旧 state
@@ -268,7 +278,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const switchTo = (i: number) => {
     if (i < 0 || i >= photos.length || i === currentIdx || busy) return;
     setCurrentIdx(i);
-    setRatio(null); setNatural(null); setShowRatio(false);
+    setRatio(null); setNatural(null); setShowRatio(false); setZoom(1);
     setOffset({ x: 0, y: 0 });
   };
   /** 右侧翻页箭头：选择框移到下一张，循环 */
@@ -467,8 +477,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             </>
           ) : null}
 
-          {/* 左下角：比例按钮 + 展开菜单 */}
-          <View style={s.ratioDock}>
+          {/* 左下角：比例按钮 + 缩放按钮（同一水平线），各自菜单在上方 */}
+          <View style={s.toolDock}>
             {showRatio ? (
               <View style={s.ratioMenu}>
                 {RATIOS.map((r) => {
@@ -482,9 +492,25 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                 })}
               </View>
             ) : null}
-            <Pressable onPress={() => { setShowRatio((v) => !v); setShowThumbs(false); }} style={s.ratioBtn} accessibilityLabel="裁剪比例">
-              <Crop size={17} color={colors.foreground} strokeWidth={1.9} />
-            </Pressable>
+            {showZoom ? (
+              <View style={s.zoomMenu}>
+                <Pressable onPress={() => stepZoom(-0.1)} style={s.zoomMenuBtn} hitSlop={6} accessibilityLabel="缩小">
+                  <Minus size={16} color={colors.foreground} strokeWidth={2} />
+                </Pressable>
+                <Text style={s.zoomMenuText}>{Math.round(zoom * 100)}%</Text>
+                <Pressable onPress={() => stepZoom(0.1)} style={s.zoomMenuBtn} hitSlop={6} accessibilityLabel="放大">
+                  <Plus size={16} color={colors.foreground} strokeWidth={2} />
+                </Pressable>
+              </View>
+            ) : null}
+            <View style={s.toolRow}>
+              <Pressable onPress={() => { setShowRatio((v) => !v); setShowZoom(false); setShowThumbs(false); }} style={s.ratioBtn} accessibilityLabel="裁剪比例">
+                <Crop size={17} color={colors.foreground} strokeWidth={1.9} />
+              </Pressable>
+              <Pressable onPress={() => { setShowZoom((v) => !v); setShowRatio(false); setShowThumbs(false); }} style={s.ratioBtn} accessibilityLabel="缩放">
+                <ZoomIn size={17} color={colors.foreground} strokeWidth={1.9} />
+              </Pressable>
+            </View>
           </View>
 
           {/* 右下角缩略图条（INS 同款）：顺序固定，点哪张只移选择框 */}
@@ -495,7 +521,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               <ArrowRight size={17} color="#ffffff" strokeWidth={2.4} />
             </Pressable>
           ) : null}
-          <View style={s.cropDockWrap} pointerEvents="box-none">
+          <View style={[s.cropDockWrap, { bottom: showThumbs ? 58 : 14 }]} pointerEvents="box-none">
             {showThumbs ? (
               <View style={s.cropDock}>
                 {photos.map((p, i) => (
@@ -838,8 +864,13 @@ const s = StyleSheet.create({
   cropDim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.55)' },
   cropFrameLine: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   ratioDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
+  toolDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
+  toolRow: { flexDirection: 'row', gap: 8 },
+  zoomMenu: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingHorizontal: 6, paddingVertical: 4 },
+  zoomMenuBtn: { width: 28, height: 28, borderRadius: 7, backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' },
+  zoomMenuText: { fontSize: 12.5, color: colors.foreground, minWidth: 38, textAlign: 'center' },
   /* 右下角缩略图条（INS 同款） */
-  cropDockWrap: { position: 'absolute', right: 14, bottom: 58, alignItems: 'flex-end', zIndex: 10 },
+  cropDockWrap: { position: 'absolute', right: 14, alignItems: 'flex-end', zIndex: 10 },
   thumbsOpenBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(20,20,20,0.88)', alignItems: 'center', justifyContent: 'center' },
   cropDock: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(20,20,20,0.88)', borderRadius: 16, padding: 10 },
   cropNext: { position: 'absolute', right: 0, top: '50%', marginTop: -17, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
