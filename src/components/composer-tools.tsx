@@ -66,8 +66,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const [error, setError] = useState('');
   /** 裁剪比例：null=原版 */
   const [ratio, setRatio] = useState<number | null>(null);
-  /** 原始图片宽高比 */
-  const [rawRatio, setRawRatio] = useState<number | null>(null);
   /** 原图像素尺寸，拖拽边界与裁剪区域换算要用 */
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   /** 图片相对裁剪框的位移（负值向左上移） */
@@ -94,30 +92,36 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     let alive = true;
     if (!preview) {
       setNatural(null);
-      setRawRatio(null);
       return;
     }
     readImageMeta(preview).then((m) => {
-      if (alive && m) { setNatural(m); setRawRatio(m.w / m.h); }
+      if (alive && m) setNatural(m);
     });
     return () => { alive = false; };
   }, [preview]);
 
-  /** 当前裁剪框宽高比（原版=图片自身比例） */
-  const frameRatio = ratio ?? rawRatio ?? 1;
-  /** 裁剪框：画布内最大内接矩形，居中 */
-  const fW = canvas.w && canvas.h ? Math.min(canvas.w, canvas.h * frameRatio) : 0;
-  const fH = fW / frameRatio;
+  /** 是否原版模式：图片完整显示（contain）、无裁剪框、导出原图 */
+  const isRaw = ratio === null;
+  /** 裁剪框宽高比（选了比例才有框） */
+  const frameRatio = ratio ?? 1;
+  /** 裁剪框：画布内最大内接矩形，居中；原版=整块画布（不渲染框） */
+  const fW = isRaw || !canvas.w || !canvas.h ? canvas.w : Math.min(canvas.w, canvas.h * frameRatio);
+  const fH = isRaw ? canvas.h : fW / frameRatio;
   const fX = (canvas.w - fW) / 2;
   const fY = (canvas.h - fH) / 2;
-  /** 图片按 cover 缩放到铺满整个画布（全出血，圆角处也占满） */
-  const scale = natural && canvas.w > 0 ? Math.max(canvas.w / natural.w, canvas.h / natural.h) : 0;
+  /** 原版 contain 完整显示；选了比例按 cover 铺满整个画布（全出血） */
+  const scale = natural && canvas.w > 0
+    ? isRaw
+      ? Math.min(canvas.w / natural.w, canvas.h / natural.h)
+      : Math.max(canvas.w / natural.w, canvas.h / natural.h)
+    : 0;
   const dispW = natural ? natural.w * scale : 0;
   const dispH = natural ? natural.h * scale : 0;
 
-  /** 把位移限制在图片仍盖住裁剪框的范围内 */
+  /** 把位移限制在图片仍盖住裁剪框的范围内；原版固定居中不可拖 */
   const clampOffset = (o: { x: number; y: number }) => {
-    if (!fW || !dispW) return { x: 0, y: 0 };
+    if (!canvas.w || !dispW) return { x: 0, y: 0 };
+    if (isRaw) return { x: (canvas.w - dispW) / 2, y: (canvas.h - dispH) / 2 };
     return {
       x: Math.min(fX, Math.max(fX + fW - dispW, o.x)),
       y: Math.min(fY, Math.max(fY + fH - dispH, o.y)),
@@ -126,9 +130,11 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   /** 尺寸变化（换图 / 切比例 / 画布缩放）后图片居中于裁剪框 */
   useEffect(() => {
-    if (!fW || !dispW) return;
-    setOffset({ x: fX - (dispW - fW) / 2, y: fY - (dispH - fH) / 2 });
-  }, [natural, frameRatio, fW, fH, fX, fY, dispW, dispH]);
+    if (!canvas.w || !dispW) return;
+    setOffset(isRaw
+      ? { x: (canvas.w - dispW) / 2, y: (canvas.h - dispH) / 2 }
+      : { x: fX - (dispW - fW) / 2, y: fY - (dispH - fH) / 2 });
+  }, [natural, isRaw, frameRatio, fW, fH, fX, fY, dispW, dispH, canvas.w, canvas.h]);
 
   /** 图片 200ms 渐显（INS 同款）：每次换图重新播 */
   const fade = useRef(new Animated.Value(0)).current;
@@ -174,7 +180,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [stage, publishFade]);
 
-  /** 继续：裁完当前图并上传 → 队列有下一张就接着裁，没有就进右侧发布栏 */
+  /** 继续：原版直接传原图；选了比例按当前可见区域裁出最终图，队列有下一张就接着裁，没有就进发布栏 */
   const applyCropAndNext = async () => {
     if (!preview || !natural || busy) return;
     setBusy(true); setError('');
@@ -184,7 +190,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       sw: fW / scale,
       sh: fH / scale,
     };
-    const cropped = await cropImageDataUrl(preview, ratio, area);
+    const cropped = isRaw ? preview : await cropImageDataUrl(preview, ratio, area);
     const res = await uploadDataUrl('/api/composer/image', cropped, fileName);
     if (!(res.ok && res.path)) {
       setBusy(false);
@@ -215,7 +221,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setPreview(null);
     setFileName('');
     setRatio(null);
-    setRawRatio(null);
     setNatural(null);
     setShowRatio(false);
     setOffset({ x: 0, y: 0 });
@@ -246,6 +251,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     onPick(picked, caption.trim());
   };
 
+  /** 移除已上传的第 i 张（胶囊缩略图右上角 ✕） */
+  const removePicked = (i: number) => {
+    setPicked((prev) => prev.filter((_, idx) => idx !== i));
+  };
   /** 拖动排序：拖起第 from 张，放到第 to 张位置 */
   const dragIdx = useRef<number | null>(null);
   const reorder = (from: number, to: number) => {
@@ -291,7 +300,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               <RNImage
                 source={{ uri: current.startsWith('http') ? current : `${API_BASE}${current}` }}
                 style={s.publishImage}
-                resizeMode="contain"
+                resizeMode="cover"
               />
             ) : null}
             {picked.length > 1 ? (
@@ -415,8 +424,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             }}
             resizeMode="cover"
           />
-          {/* 裁剪框外压暗（INS 同款） */}
-          {fW > 0 ? (
+          {/* 裁剪框外压暗（INS 同款）；原版模式无框不压暗 */}
+          {!isRaw && fW > 0 ? (
             <>
               <View pointerEvents="none" style={[s.cropDim, { left: 0, top: 0, width: canvas.w, height: Math.max(0, fY) }]} />
               <View pointerEvents="none" style={[s.cropDim, { left: 0, top: fY + fH, width: canvas.w, height: Math.max(0, canvas.h - fY - fH) }]} />
@@ -447,27 +456,22 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             </Pressable>
           </View>
 
-          {/* 右下浮层：已传缩略图 + 加号 + 重新选择 / 完成 */}
+          {/* 底部居中胶囊（INS 同款）：已传缩略图（可移除 / 拖动排序）+ 加号 */}
           {error ? <Text style={s.cropError}>{error}</Text> : null}
-          <View style={s.cropDock}>
-            {picked.length > 0 ? (
-              <View style={s.thumbRow}>
-                {picked.map((p, i) => (
-                  <View key={`${p}-${i}`} style={s.thumbBox} {...dragProps(i)}>
-                    <RNImage source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }} style={s.thumbImg} resizeMode="cover" />
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
-              <Plus size={20} color={colors.foreground} strokeWidth={2} />
-            </Pressable>
-            <Pressable onPress={choose} hitSlop={6}>
-              <Text style={s.cropDockMuted}>重新选择</Text>
-            </Pressable>
-            <Pressable onPress={confirm} disabled={busy} style={[s.smallBtn, busy && s.smallBtnOff]}>
-              {busy ? <ActivityIndicator color={colors.background} /> : <Text style={s.smallBtnText}>完成</Text>}
-            </Pressable>
+          <View style={s.cropDockWrap} pointerEvents="box-none">
+            <View style={s.cropDock}>
+              {picked.map((p, i) => (
+                <View key={`${p}-${i}`} style={s.thumbBox} {...dragProps(i)}>
+                  <RNImage source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }} style={s.thumbImg} resizeMode="cover" />
+                  <Pressable onPress={() => removePicked(i)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
+                    <X size={11} color="#ffffff" strokeWidth={2.6} />
+                  </Pressable>
+                </View>
+              ))}
+              <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
+                <Plus size={22} color={colors.foreground} strokeWidth={2.2} />
+              </Pressable>
+            </View>
           </View>
         </View>
       </View>
@@ -784,14 +788,16 @@ const s = StyleSheet.create({
   cropDim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.55)' },
   cropFrameLine: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   ratioDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
-  cropDock: { position: 'absolute', right: 14, bottom: 14, flexDirection: 'row', alignItems: 'center', gap: 12, zIndex: 10 },
+  /* 底部居中胶囊（INS 同款）：缩略图带 ✕ + 加号 */
+  cropDockWrap: { position: 'absolute', left: 0, right: 0, bottom: 14, alignItems: 'center', zIndex: 10 },
+  cropDock: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(20,20,20,0.88)', borderRadius: 16, padding: 10 },
   thumbRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(20,20,20,0.85)', borderRadius: 10, padding: 6 },
-  thumbBox: { width: 44, height: 44, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.accent },
+  thumbBox: { width: 56, height: 56, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.accent },
   thumbImg: { width: '100%', height: '100%' },
-  thumbAdd: { width: 44, height: 44, borderRadius: 8, backgroundColor: 'rgba(20,20,20,0.85)', alignItems: 'center', justifyContent: 'center' },
+  thumbX: { position: 'absolute', right: 3, top: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center' },
+  thumbAdd: { width: 56, height: 56, borderRadius: 10, backgroundColor: 'rgba(60,60,60,0.88)', alignItems: 'center', justifyContent: 'center' },
   dockBar: { position: 'absolute', right: 14, bottom: 14, left: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 },
-  cropDockMuted: { fontSize: 13.5, color: '#ffffff', fontWeight: '600', textShadowColor: 'rgba(0,0,0,0.45)', textShadowRadius: 6 },
-  cropError: { position: 'absolute', left: 14, bottom: 58, fontSize: 12.5, color: '#ff8b8b', zIndex: 10 },
+  cropError: { position: 'absolute', left: 14, bottom: 96, fontSize: 12.5, color: '#ff8b8b', zIndex: 10 },
   ratioBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
   ratioMenu: { marginBottom: 8, borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingVertical: 4, width: 96 },
   ratioItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingVertical: 7, marginHorizontal: 4, borderRadius: 7 },
