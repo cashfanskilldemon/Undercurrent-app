@@ -80,9 +80,15 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     const res = await pickImageDataUrls();
     if (!res.ok) { setError(res.error ?? ''); return; }
     const items = res.items!;
-    setQueue(items.slice(1));
-    setPreview(items[0].dataUrl);
-    setFileName(items[0].fileName);
+    if (!preview) {
+      // 拖放层：第一张作当前编辑图，其余进队列
+      setPreview(items[0].dataUrl);
+      setFileName(items[0].fileName);
+      setQueue(items.slice(1));
+    } else {
+      // 裁剪页点「+」：追加到队列尾部，正在编辑的那张不动
+      setQueue((prev) => [...prev, ...items]);
+    }
     setRatio(null);
     setShowRatio(false);
   };
@@ -219,12 +225,18 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setOffset({ x: 0, y: 0 });
   };
 
-  /** 完成：当前图（如有）直接上传追加，然后进右侧发布栏 */
+  /** 完成：当前图 + 队列剩余图全部上传，进右侧发布栏 */
   const confirm = async () => {
+    if (busy) return;
     setBusy(true); setError('');
     const list = [...picked];
     if (preview) {
       const res = await uploadDataUrl('/api/composer/image', preview, fileName);
+      if (!(res.ok && res.path)) { setBusy(false); setError(res.error ?? '上传失败'); return; }
+      list.push(res.path);
+    }
+    for (const item of queue) {
+      const res = await uploadDataUrl('/api/composer/image', item.dataUrl, item.fileName);
       if (!(res.ok && res.path)) { setBusy(false); setError(res.error ?? '上传失败'); return; }
       list.push(res.path);
     }
@@ -244,7 +256,34 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     onPick(picked, caption.trim());
   };
 
-  /** 移除已上传的第 i 张（胶囊缩略图右上角 ✕） */
+  const thumbUri = (src: string) => src.startsWith('http') || src.startsWith('data:') ? src : `${API_BASE}${src}`;
+  /** 缩略图序列：已上传 + 当前编辑（高亮）+ 待处理队列 */
+  const thumbList: { key: string; uri: string; kind: 'done' | 'current' | 'queued'; index: number }[] = [
+    ...picked.map((p, i) => ({ key: `d${i}`, uri: thumbUri(p), kind: 'done' as const, index: i })),
+    ...(preview ? [{ key: 'cur', uri: thumbUri(preview), kind: 'current' as const, index: -1 }] : []),
+    ...queue.map((q, i) => ({ key: `q${i}`, uri: thumbUri(q.dataUrl), kind: 'queued' as const, index: i })),
+  ];
+  /** 点待处理缩略图：与当前编辑图互换，切到那张 */
+  const switchTo = (i: number) => {
+    if (i < 0 || i >= queue.length || !preview || busy) return;
+    const arr = [...queue];
+    arr[i] = { dataUrl: preview, fileName };
+    const next = queue[i];
+    setQueue(arr);
+    setPreview(next.dataUrl);
+    setFileName(next.fileName);
+    setRatio(null); setNatural(null); setShowRatio(false);
+  };
+  /** 右侧翻页箭头：当前图排到队尾，取队首继续编辑 */
+  const nextImage = () => {
+    if (!queue.length || !preview || busy) return;
+    const [next, ...rest] = queue;
+    setQueue([...rest, { dataUrl: preview, fileName }]);
+    setPreview(next.dataUrl);
+    setFileName(next.fileName);
+    setRatio(null); setNatural(null); setShowRatio(false);
+  };
+  /** 移除已上传的第 i 张（缩略图右上角 ✕） */
   const removePicked = (i: number) => {
     setPicked((prev) => prev.filter((_, idx) => idx !== i));
   };
@@ -449,17 +488,29 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             </Pressable>
           </View>
 
-          {/* 底部居中胶囊（INS 同款）：已传缩略图（可移除 / 拖动排序）+ 加号 */}
+          {/* 右下角缩略图条（INS 同款）：已传 + 当前高亮 + 待处理，✕ 移除，+ 加图 */}
           {error ? <Text style={s.cropError}>{error}</Text> : null}
+          {/* 右侧翻页箭头：多张时切下一张编辑 */}
+          {queue.length > 0 ? (
+            <Pressable onPress={nextImage} style={s.cropNext} hitSlop={8} accessibilityLabel="下一张">
+              <ArrowRight size={17} color="#ffffff" strokeWidth={2.4} />
+            </Pressable>
+          ) : null}
           <View style={s.cropDockWrap} pointerEvents="box-none">
             <View style={s.cropDock}>
-              {picked.map((p, i) => (
-                <View key={`${p}-${i}`} style={s.thumbBox} {...dragProps(i)}>
-                  <RNImage source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }} style={s.thumbImg} resizeMode="cover" />
-                  <Pressable onPress={() => removePicked(i)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
-                    <X size={11} color="#ffffff" strokeWidth={2.6} />
-                  </Pressable>
-                </View>
+              {thumbList.map((t) => (
+                <Pressable
+                  key={t.key}
+                  onPress={t.kind === 'queued' ? () => switchTo(t.index) : undefined}
+                  style={[s.thumbBox, t.kind === 'current' && s.thumbActive]}
+                  {...(t.kind === 'done' ? dragProps(t.index) : {})}>
+                  <RNImage source={{ uri: t.uri }} style={s.thumbImg} resizeMode="cover" />
+                  {t.kind === 'done' ? (
+                    <Pressable onPress={() => removePicked(t.index)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
+                      <X size={11} color="#ffffff" strokeWidth={2.6} />
+                    </Pressable>
+                  ) : null}
+                </Pressable>
               ))}
               <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
                 <Plus size={22} color={colors.foreground} strokeWidth={2.2} />
@@ -781,11 +832,13 @@ const s = StyleSheet.create({
   cropDim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.55)' },
   cropFrameLine: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   ratioDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
-  /* 底部居中胶囊（INS 同款）：缩略图带 ✕ + 加号 */
-  cropDockWrap: { position: 'absolute', left: 0, right: 0, bottom: 14, alignItems: 'center', zIndex: 10 },
+  /* 右下角缩略图条（INS 同款） */
+  cropDockWrap: { position: 'absolute', right: 14, bottom: 14, alignItems: 'flex-end', zIndex: 10 },
   cropDock: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(20,20,20,0.88)', borderRadius: 16, padding: 10 },
+  cropNext: { position: 'absolute', right: 0, top: '50%', marginTop: -17, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
   thumbRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(20,20,20,0.85)', borderRadius: 10, padding: 6 },
   thumbBox: { width: 56, height: 56, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.accent },
+  thumbActive: { borderWidth: 2, borderColor: '#ffffff' },
   thumbImg: { width: '100%', height: '100%' },
   thumbX: { position: 'absolute', right: 3, top: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center' },
   thumbAdd: { width: 56, height: 56, borderRadius: 10, backgroundColor: 'rgba(60,60,60,0.88)', alignItems: 'center', justifyContent: 'center' },
