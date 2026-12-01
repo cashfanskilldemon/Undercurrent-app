@@ -505,6 +505,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                   style={[s.thumbBox, t.kind === 'current' && s.thumbActive]}
                   {...(t.kind === 'done' ? dragProps(t.index) : {})}>
                   <RNImage source={{ uri: t.uri }} style={s.thumbImg} resizeMode="cover" />
+                  {t.kind !== 'current' ? <View pointerEvents="none" style={s.thumbDim} /> : null}
                   {t.kind === 'done' ? (
                     <Pressable onPress={() => removePicked(t.index)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
                       <X size={11} color="#ffffff" strokeWidth={2.6} />
@@ -839,6 +840,7 @@ const s = StyleSheet.create({
   thumbRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(20,20,20,0.85)', borderRadius: 10, padding: 6 },
   thumbBox: { width: 56, height: 56, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.accent },
   thumbActive: { borderWidth: 2, borderColor: '#ffffff' },
+  thumbDim: { position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' },
   thumbImg: { width: '100%', height: '100%' },
   thumbX: { position: 'absolute', right: 3, top: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center' },
   thumbAdd: { width: 56, height: 56, borderRadius: 10, backgroundColor: 'rgba(60,60,60,0.88)', alignItems: 'center', justifyContent: 'center' },
