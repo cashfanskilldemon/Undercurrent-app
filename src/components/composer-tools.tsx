@@ -85,6 +85,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const [canvas, setCanvas] = useState({ w: 0, h: 0 });
   /** 比例菜单是否展开（默认收起，点左下按钮才出） */
   const [showRatio, setShowRatio] = useState(false);
+  /** 底部缩略图总览是否展开（点画布/比例按钮时自动收起） */
+  const [showThumbs, setShowThumbs] = useState(true);
 
   const choose = async () => {
     setError('');
@@ -176,7 +178,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => { startOffset.current = offsetRef.current; },
+      onPanResponderGrant: () => { startOffset.current = offsetRef.current; setShowThumbs(false); },
       onPanResponderMove: (_e, gesture) => {
         setOffset(clampOffsetRef.current({
           x: startOffset.current.x + gesture.dx,
@@ -196,7 +198,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [stage, publishFade]);
 
-  /** 继续：裁当前图并上传写回 path，自动移到下一张未上传的；全部处理完进发布栏 */
+  /** 继续：裁当前图，写回 path；这是最后一步，处理完直接进发布页 */
   const applyCropAndNext = async () => {
     if (!preview || !natural || busy) return;
     setBusy(true); setError('');
@@ -213,19 +215,18 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       setError(res.error ?? '上传失败');
       return;
     }
-    const nextIdx = photos.findIndex((p, i) => i > currentIdx && !p.path);
-    setPhotos((prev) => prev.map((p, i) => i === currentIdx ? { ...p, path: res.path! } : p));
-    setBusy(false);
-    if (nextIdx >= 0) {
-      setCurrentIdx(nextIdx);
-      setNatural(null);
-      setOffset({ x: 0, y: 0 });
-      setRatio(null);
-      setShowRatio(false);
-    } else {
-      setActiveIdx(0);
-      setStage('publish');
+    const next = photos.map((p, i) => i === currentIdx ? { ...p, path: res.path! } : p);
+    // 其余还没上传的图按原样一并上传，保证发布页拿到全部图
+    for (let i = 0; i < next.length; i++) {
+      if (next[i].path) continue;
+      const up = await uploadDataUrl('/api/composer/image', next[i].dataUrl, next[i].fileName);
+      if (!(up.ok && up.path)) { setBusy(false); setError(up.error ?? '上传失败'); return; }
+      next[i] = { ...next[i], path: up.path };
     }
+    setPhotos(next);
+    setBusy(false);
+    setActiveIdx(0);
+    setStage('publish');
   };
 
   /** 返回：清空所有图，回到拖放层 */
@@ -481,7 +482,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                 })}
               </View>
             ) : null}
-            <Pressable onPress={() => setShowRatio((v) => !v)} style={s.ratioBtn} accessibilityLabel="裁剪比例">
+            <Pressable onPress={() => { setShowRatio((v) => !v); setShowThumbs(false); }} style={s.ratioBtn} accessibilityLabel="裁剪比例">
               <Crop size={17} color={colors.foreground} strokeWidth={1.9} />
             </Pressable>
           </View>
@@ -495,26 +496,32 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             </Pressable>
           ) : null}
           <View style={s.cropDockWrap} pointerEvents="box-none">
-            <View style={s.cropDock}>
-              {photos.map((p, i) => (
-                <Pressable
-                  key={p.key}
-                  onPress={() => switchTo(i)}
-                  style={[s.thumbBox, i === currentIdx && s.thumbActive]}
-                  {...dragProps(i)}>
-                  <RNImage source={{ uri: thumbUri(p.path ?? p.dataUrl) }} style={s.thumbImg} resizeMode="cover" />
-                  {i !== currentIdx ? <View pointerEvents="none" style={s.thumbDim} /> : null}
-                  {p.path ? (
-                    <Pressable onPress={() => removeAt(i)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
-                      <X size={11} color="#ffffff" strokeWidth={2.6} />
-                    </Pressable>
-                  ) : null}
+            {showThumbs ? (
+              <View style={s.cropDock}>
+                {photos.map((p, i) => (
+                  <Pressable
+                    key={p.key}
+                    onPress={() => switchTo(i)}
+                    style={[s.thumbBox, i === currentIdx && s.thumbActive]}
+                    {...dragProps(i)}>
+                    <RNImage source={{ uri: thumbUri(p.path ?? p.dataUrl) }} style={s.thumbImg} resizeMode="cover" />
+                    {i !== currentIdx ? <View pointerEvents="none" style={s.thumbDim} /> : null}
+                    {p.path ? (
+                      <Pressable onPress={() => removeAt(i)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
+                        <X size={11} color="#ffffff" strokeWidth={2.6} />
+                      </Pressable>
+                    ) : null}
+                  </Pressable>
+                ))}
+                <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
+                  <Plus size={22} color={colors.foreground} strokeWidth={2.2} />
                 </Pressable>
-              ))}
-              <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
-                <Plus size={22} color={colors.foreground} strokeWidth={2.2} />
+              </View>
+            ) : (
+              <Pressable onPress={() => setShowThumbs(true)} style={s.thumbsOpenBtn} hitSlop={8} accessibilityLabel="展开图片总览">
+                <ImageIcon size={18} color="#ffffff" strokeWidth={2} />
               </Pressable>
-            </View>
+            )}
           </View>
         </View>
       </View>
@@ -832,7 +839,8 @@ const s = StyleSheet.create({
   cropFrameLine: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   ratioDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
   /* 右下角缩略图条（INS 同款） */
-  cropDockWrap: { position: 'absolute', right: 14, bottom: 14, alignItems: 'flex-end', zIndex: 10 },
+  cropDockWrap: { position: 'absolute', right: 14, bottom: 58, alignItems: 'flex-end', zIndex: 10 },
+  thumbsOpenBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(20,20,20,0.88)', alignItems: 'center', justifyContent: 'center' },
   cropDock: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(20,20,20,0.88)', borderRadius: 16, padding: 10 },
   cropNext: { position: 'absolute', right: 0, top: '50%', marginTop: -17, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
   thumbRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(20,20,20,0.85)', borderRadius: 10, padding: 6 },
