@@ -466,11 +466,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setRatio(null); setNatural(null); setShowRatio(false); setZoom(1);
     setOffset({ x: 0, y: 0 });
   };
-  /** 右侧翻页箭头：选择框移到下一张，循环 */
-  const nextImage = () => {
-    if (photos.length < 2 || busy) return;
-    switchTo((currentIdx + 1) % photos.length);
-  };
   /** 移除第 i 张（缩略图右上角 ✕） */
   const removeAt = (i: number) => {
     if (busy) return;
@@ -736,12 +731,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
           {/* 右下角缩略图条（INS 同款）：顺序固定，点哪张只移选择框 */}
           {error ? <Text style={s.cropError}>{error}</Text> : null}
-          {/* 右侧翻页箭头：多张时把选择框移到下一张 */}
-          {photos.length > 1 ? (
-            <Pressable onPress={() => { nextImage(); closeMenus(); }} style={s.cropNext} hitSlop={8} accessibilityLabel="下一张">
-              <ArrowRight size={17} color="#ffffff" strokeWidth={2.4} />
-            </Pressable>
-          ) : null}
           <View style={s.cropDockWrap} pointerEvents="box-none">
             {showThumbs ? (
               <View style={s.cropDock}>
@@ -1108,7 +1097,6 @@ const s = StyleSheet.create({
   cropDockWrap: { position: 'absolute', right: 14, bottom: 14, alignItems: 'flex-end', zIndex: 10 },
   thumbsOpenBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(20,20,20,0.88)', alignItems: 'center', justifyContent: 'center' },
   cropDock: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(20,20,20,0.88)', borderRadius: 16, padding: 10 },
-  cropNext: { position: 'absolute', right: 0, top: '50%', marginTop: -17, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
   thumbRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(20,20,20,0.85)', borderRadius: 10, padding: 6 },
   thumbBox: { width: 56, height: 56, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.accent },
   thumbActive: { borderWidth: 2, borderColor: '#ffffff' },
