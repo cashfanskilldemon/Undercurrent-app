@@ -51,28 +51,78 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   );
 }
 
-/** 缩放滑动条：1~3 倍，横向拖动；onChange 回传倍数 */
+/** 缩放滑动条：1~3 倍，横向拖动。Web 走原生 pointer 事件（可点可拖 + 指针捕获），原生端用 PanResponder 兜底 */
 function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const width = 150;
   const trackRef = useRef<any>(null);
-  const update = (pageX: number) => {
-    trackRef.current?.measure((_x: number, _y: number, w: number, _h: number, pageX0: number) => {
+  const dragging = useRef(false);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  /** 按指针的屏幕 X 与轨道实际矩形换算倍数 */
+  const applyFromX = (clientX: number, el: any) => {
+    const rect = el?.getBoundingClientRect?.();
+    if (!rect || !rect.width) return;
+    const pct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    onChangeRef.current(Math.round((1 + pct * 2) * 10) / 10);
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = trackRef.current;
+    if (!el || typeof el.addEventListener !== 'function') return;
+    const down = (e: PointerEvent) => {
+      e.stopPropagation();
+      dragging.current = true;
+      try { el.setPointerCapture(e.pointerId); } catch (_err) { /* 忽略 */ }
+      applyFromX(e.clientX, el);
+    };
+    const move = (e: PointerEvent) => {
+      if (!dragging.current) return;
+      e.stopPropagation();
+      applyFromX(e.clientX, el);
+    };
+    const up = (e: PointerEvent) => {
+      if (!dragging.current) return;
+      dragging.current = false;
+      e.stopPropagation();
+      try { el.releasePointerCapture(e.pointerId); } catch (_err) { /* 忽略 */ }
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    return () => {
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+  }, []);
+
+  /** 原生端兜底：RN 手势 + measure */
+  const nativeUpdate = (moveX: number) => {
+    trackRef.current?.measure((_x: number, _y: number, w: number, _h: number, px: number) => {
       if (!w) return;
-      const pct = Math.min(1, Math.max(0, (pageX - pageX0) / w));
-      onChange(Math.round((1 + pct * 2) * 10) / 10);
+      const pct = Math.min(1, Math.max(0, (moveX - px) / w));
+      onChangeRef.current(Math.round((1 + pct * 2) * 10) / 10);
     });
   };
-  const responder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (_e, g) => update(g.moveX),
-    onPanResponderMove: (_e, g) => update(g.moveX),
+  const nativeResponder = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => Platform.OS !== 'web',
+    onMoveShouldSetPanResponder: () => Platform.OS !== 'web',
+    onPanResponderGrant: (_e, g) => { if (Platform.OS !== 'web') nativeUpdate(g.moveX); },
+    onPanResponderMove: (_e, g) => { if (Platform.OS !== 'web') nativeUpdate(g.moveX); },
   })).current;
+
   const knobPct = (value - 1) / 2;
   return (
     <View style={s.zoomSliderRow}>
       <Text style={s.zoomSliderLabel}>100%</Text>
-      <View ref={trackRef} style={s.zoomSliderTrack} {...responder.panHandlers}>
+      <View
+        ref={trackRef}
+        style={s.zoomSliderTrack}
+        {...(Platform.OS === 'web' ? {} : nativeResponder.panHandlers)}>
+        <View style={s.zoomSliderRail} />
         <View style={[s.zoomSliderFill, { width: `${knobPct * 100}%` as any }]} />
         <View style={[s.zoomSliderKnob, { left: `${knobPct * 100}%` as any }]} />
       </View>
@@ -213,8 +263,28 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(zoomAnim, { toValue: showZoom ? 1 : 0, duration: 160, useNativeDriver: true }).start();
   }, [showZoom, zoomAnim]);
 
-  /** 收起所有菜单（点画布/按钮外部时调用） */
+  /** 收起所有菜单（点按钮之外任何区域时调用） */
   const closeMenus = () => { setShowRatio(false); setShowZoom(false); };
+  /** 左下工具区 DOM 节点，用于判断点击是否落在按钮/菜单内 */
+  const toolDockRef = useRef<any>(null);
+
+  /**
+   * 菜单展开时，点按钮之外的任何区域都收起菜单（捕获阶段，覆盖画布、头部、缩略图、面板外）。
+   * 用 document 级监听而不是 PanResponder：后者用 useRef 只创建一次，回调闭包拿不到最新 state。
+   */
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    if (!showRatio && !showZoom) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.('[data-uc-tool]')) return;
+      if (toolDockRef.current?.contains?.(t)) return;
+      setShowRatio(false);
+      setShowZoom(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [showRatio, showZoom]);
 
   /** 缩放：以 0.1 为步长，范围 1~3 */
   const setZoomValue = (v: number) => {
@@ -233,14 +303,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => { startOffset.current = offsetRef.current; setShowThumbs(false); },
       onPanResponderMove: (_e, gesture) => {
-        if (showRatio || showZoom) return;
         setOffset(clampOffsetRef.current({
           x: startOffset.current.x + gesture.dx,
           y: startOffset.current.y + gesture.dy,
         }));
-      },
-      onPanResponderRelease: (_e, gesture) => {
-        if (Math.abs(gesture.dx) < 3 && Math.abs(gesture.dy) < 3 && (showRatio || showZoom)) closeMenus();
       },
     }),
   ).current;
@@ -526,7 +592,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
 
           {/* 左下角：比例按钮 + 缩放按钮（同一水平线），菜单弹入弹出 */}
-          <View style={s.toolDock}>
+          <View style={s.toolDock} ref={toolDockRef} {...({ 'data-uc-tool': '1' } as any)}>
             <Animated.View style={[s.menuPop, {
               opacity: ratioAnim,
               transform: [{ scale: ratioAnim.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
@@ -922,9 +988,10 @@ const s = StyleSheet.create({
   zoomMenuText: { fontSize: 12.5, color: colors.foreground, minWidth: 34, textAlign: 'center' },
   zoomSliderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   zoomSliderLabel: { fontSize: 10, color: colors.mutedForeground },
-  zoomSliderTrack: { width: 150, height: 4, borderRadius: 2, backgroundColor: colors.accent, position: 'relative' },
-  zoomSliderFill: { position: 'absolute', left: 0, top: 0, height: 4, borderRadius: 2, backgroundColor: colors.foreground },
-  zoomSliderKnob: { position: 'absolute', top: -6, width: 16, height: 16, borderRadius: 8, backgroundColor: colors.foreground, marginLeft: -8 },
+  zoomSliderTrack: { width: 150, height: 22, position: 'relative', justifyContent: 'center' },
+  zoomSliderRail: { position: 'absolute', left: 0, right: 0, top: 9, height: 4, borderRadius: 2, backgroundColor: colors.accent },
+  zoomSliderFill: { position: 'absolute', left: 0, top: 9, height: 4, borderRadius: 2, backgroundColor: colors.foreground },
+  zoomSliderKnob: { position: 'absolute', top: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: colors.foreground, marginLeft: -8 },
   /* 右下角缩略图条（INS 同款） */
   cropDockWrap: { position: 'absolute', right: 14, bottom: 14, alignItems: 'flex-end', zIndex: 10 },
   thumbsOpenBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(20,20,20,0.88)', alignItems: 'center', justifyContent: 'center' },
