@@ -59,6 +59,8 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
   const pendingX = useRef(0);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  /** 按压态：按住拖动时圆点放大、光标变抓取，松手回弹 */
+  const [pressed, setPressed] = useState(false);
 
   /** 按指针屏幕 X 与胶囊实际矩形换算倍数（连续值，不量化） */
   const apply = (clientX: number) => {
@@ -84,6 +86,7 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
     const down = (e: PointerEvent) => {
       e.stopPropagation();
       dragging.current = true;
+      setPressed(true);
       try { el.setPointerCapture(e.pointerId); } catch (_err) { /* 忽略 */ }
       apply(e.clientX);
     };
@@ -95,6 +98,7 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
     const up = (e: PointerEvent) => {
       if (!dragging.current) return;
       dragging.current = false;
+      setPressed(false);
       e.stopPropagation();
       try { el.releasePointerCapture(e.pointerId); } catch (_err) { /* 忽略 */ }
     };
@@ -122,8 +126,14 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
   const nativeResponder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => Platform.OS !== 'web',
     onMoveShouldSetPanResponder: () => Platform.OS !== 'web',
-    onPanResponderGrant: (_e, g) => { if (Platform.OS !== 'web') nativeUpdate(g.moveX); },
+    onPanResponderGrant: (_e, g) => {
+      if (Platform.OS === 'web') return;
+      setPressed(true);
+      nativeUpdate(g.moveX);
+    },
     onPanResponderMove: (_e, g) => { if (Platform.OS !== 'web') nativeUpdate(g.moveX); },
+    onPanResponderRelease: () => { if (Platform.OS !== 'web') setPressed(false); },
+    onPanResponderTerminate: () => { if (Platform.OS !== 'web') setPressed(false); },
   })).current;
 
   /** 胶囊内轨道几何：左右各留 14px，中段为轨道 */
@@ -131,11 +141,11 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
   return (
     <View
       ref={trackRef}
-      style={s.zoomSliderTrack}
+      style={[s.zoomSliderTrack, pressed && s.zoomSliderTrackPressed]}
       {...(Platform.OS === 'web' ? {} : nativeResponder.panHandlers)}>
       <View style={s.zoomSliderRail} />
       <View style={[s.zoomSliderFill, { width: knobX - 14 }]} />
-      <View style={[s.zoomSliderKnob, { left: knobX }]} />
+      <View style={[s.zoomSliderKnob, { left: knobX }, pressed && s.zoomSliderKnobPressed]} />
     </View>
   );
 }
@@ -1008,10 +1018,12 @@ const s = StyleSheet.create({
   toolRow: { flexDirection: 'row', gap: 8 },
   menuPop: { position: 'absolute', bottom: 42, left: 0, transformOrigin: 'bottom left' as any, zIndex: 22 },
   zoomMenu: { alignItems: 'center' },
-  zoomSliderTrack: { width: 112, height: 24, borderRadius: 12, backgroundColor: 'rgba(28,28,28,0.92)', position: 'relative' },
+  zoomSliderTrack: { width: 112, height: 24, borderRadius: 12, backgroundColor: 'rgba(28,28,28,0.92)', position: 'relative', cursor: 'pointer', userSelect: 'none', touchAction: 'none' } as any,
+  zoomSliderTrackPressed: { backgroundColor: 'rgba(44,44,44,0.95)', cursor: 'grabbing' } as any,
   zoomSliderRail: { position: 'absolute', left: 14, right: 14, top: 11, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.35)' },
   zoomSliderFill: { position: 'absolute', left: 14, top: 11, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.95)' },
-  zoomSliderKnob: { position: 'absolute', top: 6, width: 12, height: 12, borderRadius: 6, backgroundColor: '#ffffff', marginLeft: -6 },
+  zoomSliderKnob: { position: 'absolute', top: 6, width: 12, height: 12, borderRadius: 6, backgroundColor: '#ffffff', marginLeft: -6, transform: [{ scale: 1 }], transition: 'transform 120ms ease' } as any,
+  zoomSliderKnobPressed: { transform: [{ scale: 1.45 }], shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 3 } as any,
   /* 右下角缩略图条（INS 同款） */
   cropDockWrap: { position: 'absolute', right: 14, bottom: 14, alignItems: 'flex-end', zIndex: 10 },
   thumbsOpenBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(20,20,20,0.88)', alignItems: 'center', justifyContent: 'center' },
