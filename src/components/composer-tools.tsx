@@ -366,6 +366,23 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [stage, publishFade]);
 
+  /** 发布页翻图滑动过渡：新图从翻页方向滑入 */
+  const pubSlide = useRef(new Animated.Value(0)).current;
+  const pubDir = useRef(1);
+  const pubSwapped = useRef(false);
+  /** 翻到第 i 张（记录方向，供滑入动画用） */
+  const gotoIdx = (i: number) => {
+    if (i === activeIdx) return;
+    pubDir.current = i > activeIdx ? 1 : -1;
+    pubSwapped.current = true;
+    setActiveIdx(i);
+  };
+  useEffect(() => {
+    if (stage !== 'publish' || !pubSwapped.current) return;
+    pubSlide.setValue(26 * pubDir.current);
+    Animated.timing(pubSlide, { toValue: 0, duration: 200, useNativeDriver: true }).start();
+  }, [activeIdx, stage, pubSlide]);
+
   /** 上传单个媒体：视频走 multipart 直传，图片走 base64 接口 */
   const uploadOne = async (p: Photo): Promise<string> => {
     const res = p.kind === 'video'
@@ -518,33 +535,35 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         <View style={s.publishBody}>
           <View style={s.publishPreview}>
             {current ? (
-              isVideoPath(current) ? (
-                <WebVideo
-                  src={current.startsWith('http') ? current : `${API_BASE}${current}`}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  style={s.publishImage as any}
-                />
-              ) : (
-                <RNImage
-                  source={{ uri: current.startsWith('http') ? current : `${API_BASE}${current}` }}
-                  style={s.publishImage}
-                  resizeMode="cover"
-                />
-              )
+              <Animated.View style={[s.publishImageWrap, { transform: [{ translateX: pubSlide }] }]}>
+                {isVideoPath(current) ? (
+                  <WebVideo
+                    src={current.startsWith('http') ? current : `${API_BASE}${current}`}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    style={s.publishImage as any}
+                  />
+                ) : (
+                  <RNImage
+                    source={{ uri: current.startsWith('http') ? current : `${API_BASE}${current}` }}
+                    style={s.publishImage}
+                    resizeMode="cover"
+                  />
+                )}
+              </Animated.View>
             ) : null}
             {picked.length > 1 ? (
               <View style={s.publishPager}>
                 <Pressable
-                  onPress={() => setActiveIdx((i) => Math.max(0, i - 1))}
+                  onPress={() => gotoIdx(Math.max(0, activeIdx - 1))}
                   disabled={activeIdx === 0}
                   style={[s.pagerBtn, activeIdx === 0 && s.pagerBtnOff]}>
                   <ArrowLeft size={15} color="#ffffff" strokeWidth={2.2} />
                 </Pressable>
                 <Text style={s.pagerText}>{activeIdx + 1}/{picked.length}</Text>
                 <Pressable
-                  onPress={() => setActiveIdx((i) => Math.min(picked.length - 1, i + 1))}
+                  onPress={() => gotoIdx(Math.min(picked.length - 1, activeIdx + 1))}
                   disabled={activeIdx === picked.length - 1}
                   style={[s.pagerBtn, activeIdx === picked.length - 1 && s.pagerBtnOff]}>
                   <ArrowRight size={15} color="#ffffff" strokeWidth={2.2} />
@@ -1011,6 +1030,7 @@ const s = StyleSheet.create({
   /* 发布栏：左侧大图 + 右侧表单（右侧 200ms 淡入） */
   publishBody: { flexDirection: 'row', height: 660 },
   publishPreview: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  publishImageWrap: { width: '100%', height: '100%' },
   publishImage: { width: '100%', height: '100%' },
   publishPager: { position: 'absolute', bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
   pagerBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
