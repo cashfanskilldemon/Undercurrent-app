@@ -45,17 +45,18 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
 }) {
   return (
     <Modal transparent animationType={modalAnim} onRequestClose={onClose}>
-      <View style={[s.overlay, center && s.overlayCenter]}>
-        <Pressable style={s.backdrop} onPress={onClose} />
-        <View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide, boxStyle]}>
-          <View style={s.head}>
-            <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
-            <Text style={s.title}>{title}</Text>
-            <View style={s.headRight}>{right}</View>
-          </View>
-          {children}
+        <View style={[s.overlay, center && s.overlayCenter]}>
+          <Pressable style={s.backdrop} onPress={onClose} />
+          {/* Animated.View：boxStyle 里的 Animated width/transform 才能生效（普通 View 会静默丢弃） */}
+          <Animated.View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide, boxStyle]}>
+            <View style={s.head}>
+              <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
+              <Text style={s.title}>{title}</Text>
+              <View style={s.headRight}>{right}</View>
+            </View>
+            {children}
+          </Animated.View>
         </View>
-      </View>
     </Modal>
   );
 }
@@ -361,14 +362,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   clampOffsetRef.current = clampOffset;
 
-  /** 发布栏 200ms 渐显（INS 同款）：进入发布阶段重播 */
-  const publishFade = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (stage !== 'publish') return;
-    publishFade.setValue(0);
-    Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
-  }, [stage, publishFade]);
-
   /** 发布页翻图滑动过渡：新图从翻页方向滑入 */
   const pubSlide = useRef(new Animated.Value(0)).current;
   const pubDir = useRef(1);
@@ -386,19 +379,23 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(pubSlide, { toValue: 0, duration: 200, useNativeDriver: true }).start();
   }, [activeIdx, stage, pubSlide]);
 
-  /** 发布栏从图片右缘向右展开（宽度动画）；返回时收回再切回图片页 */
-  const pubW = useRef(new Animated.Value(0)).current;
+  /** 发布栏从图片右缘向右滑出：布局恒定（图片列 720 不动），内容整体 translateX -340→0；
+   *  弹层宽度同步 730→1060（左缘不动右缘扩展），避免切阶段瞬间宽度突变闪一下 */
+  const pubX = useRef(new Animated.Value(-340)).current;
   const pubLeaving = useRef(false);
+  /** 弹层宽度与居中补偿：宽度 730→1060 时居中布局会让左缘左移 165，translateX 0→165 补回，实现「左缘固定向右长大」 */
+  const pubSheetW = pubX.interpolate({ inputRange: [-340, 0], outputRange: [730, 1060] });
+  const pubSheetShift = pubX.interpolate({ inputRange: [-340, 0], outputRange: [0, 165] });
   useEffect(() => {
     if (stage !== 'publish') { pubLeaving.current = false; return; }
-    pubW.setValue(0);
-    Animated.timing(pubW, { toValue: 340, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
-  }, [stage, pubW]);
-  /** 返回图片页：发布栏先收回，再切阶段 */
+    pubX.setValue(-340);
+    Animated.timing(pubX, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [stage, pubX]);
+  /** 返回图片页：发布栏滑回图片边缘（收回），再切阶段 */
   const backFromPublish = () => {
     if (pubLeaving.current) return;
     pubLeaving.current = true;
-    Animated.timing(pubW, { toValue: 0, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: false }).start(() => setStage('add'));
+    Animated.timing(pubX, { toValue: -340, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: false }).start(() => setStage('add'));
   };
 
   /** 上传单个媒体：视频走 multipart 直传，图片走 base64 接口 */
@@ -543,6 +540,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         onClose={onClose}
         center
         wide
+        modalAnim="none"
+        boxStyle={{ width: pubSheetW, transform: [{ translateX: pubSheetShift }] } as any}
         onBack={backFromPublish}
         right={
           <Pressable onPress={publish} disabled={busy} hitSlop={8}>
@@ -588,8 +587,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               </View>
             ) : null}
           </View>
-          <Animated.View style={[s.publishPanelClip, { width: pubW }]}>
-            <Animated.View style={[s.publishPanel, { opacity: publishFade }]}>
+          <View style={s.publishPanelClip}>
+            <Animated.View style={[s.publishPanel, { transform: [{ translateX: pubX }] }]}>
               <View style={s.publishUser}>
                 <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
                 <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
@@ -606,7 +605,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               <Text style={s.publishCount}>{caption.length}/280</Text>
               {error ? <Text style={s.publishError}>{error}</Text> : null}
             </Animated.View>
-          </Animated.View>
+          </View>
         </View>
       </Sheet>
     );
@@ -1046,16 +1045,17 @@ const s = StyleSheet.create({
   sheetCenter: { width: 730, maxWidth: '100%', maxHeight: '92%', borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingBottom: 0, overflow: 'hidden' },
   sheetNarrow: { width: 420, maxHeight: 560 },
   sheetWide: { width: 1060 },
-  /* 发布栏：左侧大图 + 右侧表单（右侧 200ms 淡入） */
+  /* 发布栏：左侧大图固定 720（sheet 宽度动画时图片列恒定不重排）+ 右侧表单（内容 translateX 滑入） */
   publishBody: { flexDirection: 'row', height: 660 },
-  publishPreview: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  publishPreview: { width: 720, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', position: 'relative' },
   publishImageWrap: { width: '100%', height: '100%' },
   publishImage: { width: '100%', height: '100%' },
   publishPager: { position: 'absolute', bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
   pagerBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
   pagerBtnOff: { opacity: 0.35 },
   pagerText: { color: '#ffffff', fontSize: 12.5 },
-  publishPanelClip: { overflow: 'hidden' },
+  /* 发布栏裁剪容器：宽度恒定 340，flex 布局稳定（图片列不会被挤压）；内容用 translateX 滑入滑出 */
+  publishPanelClip: { width: 340, overflow: 'hidden' },
   publishPanel: { width: 340, borderLeftWidth: 1, borderLeftColor: colors.border, paddingHorizontal: 18, paddingVertical: 16 },
   publishUser: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   publishUserName: { color: colors.foreground, fontSize: 14, fontWeight: '600' },

@@ -230,9 +230,13 @@ export function cropImageDataUrl(
       canvas.height = sh;
       const ctx = canvas.getContext('2d');
       if (!ctx) return resolve(dataUrl);
+      // JPEG 不支持透明，先铺底色防止透明 PNG 变黑块
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, sw, sh);
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
       try {
-        resolve(canvas.toDataURL('image/png'));
+        // 照片用 PNG 无损导出体积会暴涨（噪点图 20MB+），改 JPEG 0.92
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
       } catch {
         resolve(dataUrl);
       }
