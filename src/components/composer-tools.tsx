@@ -386,23 +386,19 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(pubSlide, { toValue: 0, duration: 200, useNativeDriver: true }).start();
   }, [activeIdx, stage, pubSlide]);
 
-  /** 发布页从图片页右侧滑入 / 返回时滑回右侧（Modal 自带动画关掉，避免叠加发闪） */
-  const pubEnter = useRef(new Animated.Value(1)).current;
+  /** 发布栏从图片右缘向右展开（宽度动画）；返回时收回再切回图片页 */
+  const pubW = useRef(new Animated.Value(0)).current;
   const pubLeaving = useRef(false);
   useEffect(() => {
     if (stage !== 'publish') { pubLeaving.current = false; return; }
-    pubEnter.setValue(1);
-    Animated.timing(pubEnter, { toValue: 0, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-  }, [stage, pubEnter]);
-  /** 返回裁剪页：先滑回右侧再切阶段 */
+    pubW.setValue(0);
+    Animated.timing(pubW, { toValue: 340, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [stage, pubW]);
+  /** 返回图片页：发布栏先收回，再切阶段 */
   const backFromPublish = () => {
     if (pubLeaving.current) return;
     pubLeaving.current = true;
-    Animated.timing(pubEnter, { toValue: 1, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => setStage('add'));
-  };
-  const pubBox = {
-    opacity: pubEnter.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-    transform: [{ translateX: pubEnter.interpolate({ inputRange: [0, 1], outputRange: [0, 260] }) }],
+    Animated.timing(pubW, { toValue: 0, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: false }).start(() => setStage('add'));
   };
 
   /** 上传单个媒体：视频走 multipart 直传，图片走 base64 接口 */
@@ -541,15 +537,12 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   // 发布阶段：左侧大图预览 + 右侧发布栏（200ms 淡入，INS 同款）
   if (stage === 'publish') {
     const current = picked[activeIdx];
-    const slide = publishFade.interpolate({ inputRange: [0, 1], outputRange: [28, 0] });
     return (
       <Sheet
         title="创建新帖子"
         onClose={onClose}
         center
         wide
-        modalAnim="none"
-        boxStyle={pubBox}
         onBack={backFromPublish}
         right={
           <Pressable onPress={publish} disabled={busy} hitSlop={8}>
@@ -595,22 +588,24 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               </View>
             ) : null}
           </View>
-          <Animated.View style={[s.publishPanel, { opacity: publishFade, transform: [{ translateX: slide }] }]}>
-            <View style={s.publishUser}>
-              <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
-              <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
-            </View>
-            <TextInput
-              multiline
-              value={caption}
-              onChangeText={setCaption}
-              placeholder="添加配文…"
-              placeholderTextColor={colors.mutedForeground}
-              maxLength={280}
-              style={s.publishInput}
-            />
-            <Text style={s.publishCount}>{caption.length}/280</Text>
-            {error ? <Text style={s.publishError}>{error}</Text> : null}
+          <Animated.View style={[s.publishPanelClip, { width: pubW }]}>
+            <Animated.View style={[s.publishPanel, { opacity: publishFade }]}>
+              <View style={s.publishUser}>
+                <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
+                <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
+              </View>
+              <TextInput
+                multiline
+                value={caption}
+                onChangeText={setCaption}
+                placeholder="添加配文…"
+                placeholderTextColor={colors.mutedForeground}
+                maxLength={280}
+                style={s.publishInput}
+              />
+              <Text style={s.publishCount}>{caption.length}/280</Text>
+              {error ? <Text style={s.publishError}>{error}</Text> : null}
+            </Animated.View>
           </Animated.View>
         </View>
       </Sheet>
@@ -1060,6 +1055,7 @@ const s = StyleSheet.create({
   pagerBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
   pagerBtnOff: { opacity: 0.35 },
   pagerText: { color: '#ffffff', fontSize: 12.5 },
+  publishPanelClip: { overflow: 'hidden' },
   publishPanel: { width: 340, borderLeftWidth: 1, borderLeftColor: colors.border, paddingHorizontal: 18, paddingVertical: 16 },
   publishUser: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   publishUserName: { color: colors.foreground, fontSize: 14, fontWeight: '600' },
