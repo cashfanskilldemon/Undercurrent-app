@@ -1,20 +1,26 @@
-import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Music2, Plus, Search, Upload, X, ZoomIn } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Music2, Play, Plus, Search, Upload, X, ZoomIn } from 'lucide-react-native';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { RegionPicker } from '@/components/region-picker';
 import { API_BASE, api } from '@/lib/api';
-import { pickAndUpload, pickImageDataUrls, cropImageDataUrl, readImageMeta, uploadDataUrl } from '@/lib/image-upload';
+import { pickAndUpload, pickMediaFiles, cropImageDataUrl, readImageMeta, uploadDataUrl, uploadMediaFile } from '@/lib/image-upload';
 import type { Paged, PostItem, Sticker, TrackBrief } from '@/lib/types';
 import { colors, radius } from '@/constants/theme';
 
 type SheetProps = { onClose: () => void };
 
-/** 一次发帖最多上传的图片数 */
+/** 一次发帖最多上传的媒体数（图+视频混合共享） */
 const MAX_IMAGES = 9;
 
-type Photo = { key: string; dataUrl: string; fileName: string; path?: string };
+type Photo = { key: string; kind: 'image' | 'video'; dataUrl: string; file?: File; fileName: string; path?: string };
+
+/** 路径是否视频（上传后按前缀判断，发布流与帖子卡共用） */
+const isVideoPath = (p: string) => p.startsWith('/post-videos/');
+
+/** Web 原生 <video>：RN 没有视频组件，Web 端直接 createElement；原生端勿用 */
+const WebVideo = (props: any) => createElement('video', props);
 
 /** 裁剪比例选项：null 表示原版不裁 */
 const RATIOS: { label: string; value: number | null }[] = [
@@ -194,20 +200,22 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const choose = async () => {
     setError('');
     const remain = MAX_IMAGES - photos.length;
-    if (remain <= 0) { setError('最多上传 9 张图片'); return; }
-    const res = await pickImageDataUrls();
+    if (remain <= 0) { setError('最多上传 9 张图片或视频'); return; }
+    const res = await pickMediaFiles();
     if (!res.ok) { setError(res.error ?? ''); return; }
     const all = res.items!;
     const items = all.slice(0, remain);
-    if (all.length > remain) setError('最多上传 9 张图片');
+    if (all.length > remain) setError('最多上传 9 张图片或视频');
     const added = items.map((it, i) => ({
       key: `${Date.now()}-${i}`,
-      dataUrl: it.dataUrl,
+      kind: it.kind,
+      dataUrl: it.previewUrl,
+      file: it.file,
       fileName: it.fileName,
     }));
     setPhotos((prev) => {
       const next = [...prev, ...added];
-      // 第一张选图时把当前索引指向新插入的第一张
+      // 第一张选媒体时把当前索引指向新插入的第一张
       if (!prev.length) setCurrentIdx(0);
       return next;
     });
@@ -215,10 +223,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setShowRatio(false);
   };
 
-  /** 换图时重新读尺寸 */
+  /** 换图时重新读尺寸（视频跳过，不走裁剪换算） */
   useEffect(() => {
     let alive = true;
-    if (!preview) {
+    if (!preview || current?.kind === 'video') {
       setNatural(null);
       return;
     }
@@ -226,7 +234,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       if (alive && m) setNatural(m);
     });
     return () => { alive = false; };
-  }, [preview]);
+  }, [preview, current?.kind]);
 
   /** 是否原版模式：不画裁剪框，但图片依旧 cover 铺满整个窗口 */
   const isRaw = ratio === null;
@@ -358,35 +366,59 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(publishFade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [stage, publishFade]);
 
-  /** 继续：裁当前图，写回 path；这是最后一步，处理完直接进发布页 */
+  /** 上传单个媒体：视频走 multipart 直传，图片走 base64 接口 */
+  const uploadOne = async (p: Photo): Promise<string> => {
+    const res = p.kind === 'video'
+      ? await uploadMediaFile('/api/composer/video', p.file!)
+      : await uploadDataUrl('/api/composer/image', p.dataUrl, p.fileName);
+    if (!(res.ok && res.path)) throw new Error(res.error ?? '上传失败');
+    return res.path;
+  };
+
+  /** 继续：图片裁当前图；视频不裁剪直接上传。处理完进发布页 */
   const applyCropAndNext = async () => {
-    if (!preview || !natural || busy) return;
+    if (!preview || (current?.kind === 'image' && (!natural || busy))) return;
+    if (current?.kind === 'video' && busy) return;
     setBusy(true); setError('');
-    const area = {
-      sx: (fX - offset.x) / scale,
-      sy: (fY - offset.y) / scale,
-      sw: fW / scale,
-      sh: fH / scale,
-    };
-    const cropped = await cropImageDataUrl(preview, ratio, area);
-    const res = await uploadDataUrl('/api/composer/image', cropped, fileName);
-    if (!(res.ok && res.path)) {
+    try {
+      if (current?.kind === 'video') {
+        const path = await uploadOne(current);
+        const next = photos.map((p, i) => i === currentIdx ? { ...p, path } : p);
+        for (let i = 0; i < next.length; i++) {
+          if (next[i].path) continue;
+          next[i] = { ...next[i], path: await uploadOne(next[i]) };
+        }
+        setPhotos(next);
+        setActiveIdx(0);
+        setStage('publish');
+        return;
+      }
+      const area = {
+        sx: (fX - offset.x) / scale,
+        sy: (fY - offset.y) / scale,
+        sw: fW / scale,
+        sh: fH / scale,
+      };
+      const cropped = await cropImageDataUrl(preview, ratio, area);
+      const res = await uploadDataUrl('/api/composer/image', cropped, fileName);
+      if (!(res.ok && res.path)) {
+        setError(res.error ?? '上传失败');
+        return;
+      }
+      const next = photos.map((p, i) => i === currentIdx ? { ...p, path: res.path! } : p);
+      // 其余还没上传的图按原样一并上传，保证发布页拿到全部图
+      for (let i = 0; i < next.length; i++) {
+        if (next[i].path) continue;
+        next[i] = { ...next[i], path: await uploadOne(next[i]) };
+      }
+      setPhotos(next);
+      setActiveIdx(0);
+      setStage('publish');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '上传失败');
+    } finally {
       setBusy(false);
-      setError(res.error ?? '上传失败');
-      return;
     }
-    const next = photos.map((p, i) => i === currentIdx ? { ...p, path: res.path! } : p);
-    // 其余还没上传的图按原样一并上传，保证发布页拿到全部图
-    for (let i = 0; i < next.length; i++) {
-      if (next[i].path) continue;
-      const up = await uploadDataUrl('/api/composer/image', next[i].dataUrl, next[i].fileName);
-      if (!(up.ok && up.path)) { setBusy(false); setError(up.error ?? '上传失败'); return; }
-      next[i] = { ...next[i], path: up.path };
-    }
-    setPhotos(next);
-    setBusy(false);
-    setActiveIdx(0);
-    setStage('publish');
   };
 
   /** 返回：清空所有图，回到拖放层 */
@@ -399,21 +431,24 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setOffset({ x: 0, y: 0 });
   };
 
-  /** 完成：所有图（含当前）逐张上传写回 path，进发布栏 */
+  /** 完成：所有媒体（含当前）逐个上传写回 path，进发布栏 */
   const confirm = async () => {
     if (busy) return;
     setBusy(true); setError('');
-    const next = [...photos];
-    for (let i = 0; i < next.length; i++) {
-      if (next[i].path) continue;
-      const res = await uploadDataUrl('/api/composer/image', next[i].dataUrl, next[i].fileName);
-      if (!(res.ok && res.path)) { setBusy(false); setError(res.error ?? '上传失败'); return; }
-      next[i] = { ...next[i], path: res.path };
+    try {
+      const next = [...photos];
+      for (let i = 0; i < next.length; i++) {
+        if (next[i].path) continue;
+        next[i] = { ...next[i], path: await uploadOne(next[i]) };
+      }
+      setPhotos(next);
+      setActiveIdx(0);
+      setStage('publish');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '上传失败');
+    } finally {
+      setBusy(false);
     }
-    setPhotos(next);
-    setActiveIdx(0);
-    setBusy(false);
-    setStage('publish');
   };
 
   /** 发布：把整组图和配文交回发帖框直接提交 */
@@ -488,11 +523,21 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         <View style={s.publishBody}>
           <View style={s.publishPreview}>
             {current ? (
-              <RNImage
-                source={{ uri: current.startsWith('http') ? current : `${API_BASE}${current}` }}
-                style={s.publishImage}
-                resizeMode="cover"
-              />
+              isVideoPath(current) ? (
+                <WebVideo
+                  src={current.startsWith('http') ? current : `${API_BASE}${current}`}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  style={s.publishImage as any}
+                />
+              ) : (
+                <RNImage
+                  source={{ uri: current.startsWith('http') ? current : `${API_BASE}${current}` }}
+                  style={s.publishImage}
+                  resizeMode="cover"
+                />
+              )
             ) : null}
             {picked.length > 1 ? (
               <View style={s.publishPager}>
@@ -534,8 +579,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     );
   }
 
-  // 已选图但尺寸未读到 → 转圈，避免先按 1:1 渲染出一个超大框
-  if (preview && !natural) {
+  // 已选图但尺寸未读到 → 转圈，避免先按 1:1 渲染出一个超大框（视频不走裁剪，直接进播放页）
+  if (preview && current?.kind === 'image' && !natural) {
     return (
       <Sheet title="裁剪" onClose={onClose} center onBack={closeCrop}>
         <View style={s.cropLoading}>
@@ -565,7 +610,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               <View style={s.thumbRow}>
                 {picked.map((p, i) => (
                   <View key={`${p}-${i}`} style={s.thumbBox} {...dragProps(i)}>
-                    <RNImage source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }} style={s.thumbImg} resizeMode="cover" />
+                    {isVideoPath(p) ? (
+                      <View style={[s.thumbImg, s.videoThumb]}>
+                        <WebVideo src={p.startsWith('http') ? p : `${API_BASE}${p}`} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <View pointerEvents="none" style={s.videoBadge}><Play size={11} color="#ffffff" strokeWidth={2.4} fill="#ffffff" /></View>
+                      </View>
+                    ) : (
+                      <RNImage source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }} style={s.thumbImg} resizeMode="cover" />
+                    )}
                   </View>
                 ))}
                 <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
@@ -601,8 +653,18 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             const { width, height } = e.nativeEvent.layout;
             setCanvas({ w: Math.max(120, width), h: Math.max(120, height) });
           }}
-          {...responder.panHandlers}>
+          {...(current?.kind === 'video' ? {} : responder.panHandlers)}>
           {/* 图片全出血铺满画布（圆角处也占满），200ms 渐显；缩放用 transform 走 GPU 合成保流畅 */}
+          {current?.kind === 'video' ? (
+            /* 视频不参与裁剪：整块画布直接播放预览 */
+            <WebVideo
+              src={preview}
+              controls
+              playsInline
+              preload="metadata"
+              style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'contain', backgroundColor: '#000' }}
+            />
+          ) : (
           <Animated.Image
             source={{ uri: preview }}
             style={{
@@ -617,6 +679,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             }}
             resizeMode="cover"
           />
+          )}
+
           {/* 裁剪框外压暗（INS 同款）；原版模式无框不压暗 */}
           {!isRaw && fW > 0 ? (
             <>
@@ -630,7 +694,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           ) : null}
 
 
-          {/* 左下角：比例按钮 + 缩放按钮（同一水平线），菜单弹入弹出 */}
+          {/* 左下角：比例按钮 + 缩放按钮（同一水平线），菜单弹入弹出；视频不裁剪，工具组隐藏 */}
+          {current?.kind === 'video' ? null : (
           <View style={s.toolDock} ref={toolDockRef} {...({ 'data-uc-tool': '1' } as any)}>
             <Animated.View style={[s.menuPop, {
               opacity: ratioAnim,
@@ -667,6 +732,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               </Pressable>
             </View>
           </View>
+          )}
 
           {/* 右下角缩略图条（INS 同款）：顺序固定，点哪张只移选择框 */}
           {error ? <Text style={s.cropError}>{error}</Text> : null}
@@ -685,7 +751,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                     onPress={() => { switchTo(i); closeMenus(); }}
                     style={[s.thumbBox, i === currentIdx && s.thumbActive]}
                     {...dragProps(i)}>
-                    <RNImage source={{ uri: thumbUri(p.path ?? p.dataUrl) }} style={s.thumbImg} resizeMode="cover" />
+                    {p.kind === 'video' ? (
+                      <View style={[s.thumbImg, s.videoThumb]}>
+                        <WebVideo src={thumbUri(p.path ?? p.dataUrl)} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <View pointerEvents="none" style={s.videoBadge}><Play size={11} color="#ffffff" strokeWidth={2.4} fill="#ffffff" /></View>
+                      </View>
+                    ) : (
+                      <RNImage source={{ uri: thumbUri(p.path ?? p.dataUrl) }} style={s.thumbImg} resizeMode="cover" />
+                    )}
                     {i !== currentIdx ? <View pointerEvents="none" style={s.thumbDim} /> : null}
                     {p.path ? (
                       <Pressable onPress={() => removeAt(i)} style={s.thumbX} hitSlop={4} accessibilityLabel="移除图片">
@@ -1023,6 +1096,8 @@ const s = StyleSheet.create({
   toolRow: { flexDirection: 'row', gap: 8 },
   menuPop: { position: 'absolute', bottom: 42, left: 0, transformOrigin: 'bottom left' as any, zIndex: 22 },
   zoomMenu: { alignItems: 'center' },
+  videoThumb: { overflow: 'hidden', backgroundColor: '#000' },
+  videoBadge: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   zoomSliderTrack: { width: 112, height: 24, borderRadius: 12, backgroundColor: 'rgba(28,28,28,0.92)', position: 'relative', cursor: 'pointer', userSelect: 'none', touchAction: 'none' } as any,
   zoomSliderTrackPressed: { backgroundColor: 'rgba(44,44,44,0.95)', cursor: 'grabbing' } as any,
   zoomSliderRail: { position: 'absolute', left: 14, right: 14, top: 11, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.35)' },

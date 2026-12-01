@@ -7,7 +7,7 @@ import {
   Smile,
   X,
 } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image as RNImage,
@@ -269,7 +269,17 @@ export function ComposerDialog() {
                   <View style={styles.attachSummary}>
                     {images.map((img) => (
                       <View key={img} style={styles.attachImageWrap}>
-                        <RNImage source={{ uri: img.startsWith('http') ? img : `${API_BASE}${img}` }} style={styles.attachImage} resizeMode="cover" />
+                        {img.startsWith('/post-videos/') ? (
+                          createElement('video', {
+                            src: img.startsWith('http') ? img : `${API_BASE}${img}`,
+                            muted: true,
+                            playsInline: true,
+                            preload: 'metadata',
+                            style: { width: '100%', height: '100%', objectFit: 'cover', borderRadius: 6, backgroundColor: '#000' },
+                          })
+                        ) : (
+                          <RNImage source={{ uri: img.startsWith('http') ? img : `${API_BASE}${img}` }} style={styles.attachImage} resizeMode="cover" />
+                        )}
                         <Pressable onPress={() => setImages((prev) => prev.filter((p) => p !== img))} style={styles.attachImageX} hitSlop={6} accessibilityLabel="移除图片">
                           <X size={13} color="#ffffff" strokeWidth={2.6} />
                         </Pressable>

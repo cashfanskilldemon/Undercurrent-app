@@ -1,12 +1,24 @@
 import { Platform } from 'react-native';
 
-import { api, getAuthToken } from './api';
+import { API_BASE, api, getAuthToken } from './api';
 
 export type PickResult = { ok: boolean; path?: string; error?: string };
 /** 只选文件、不立即上传，拿 base64 data URL 给预览层用 */
 export type PickFileResult = { ok: boolean; dataUrl?: string; fileName?: string; error?: string };
 
-const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
+const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime';
+
+/** 发帖媒体选择结果：图走 dataUrl（预览/裁剪），视频保留 File 走 multipart 直传 */
+export type MediaPick = {
+  kind: 'image' | 'video';
+  /** 图片的 base64 data URL（视频没有） */
+  dataUrl?: string;
+  /** 视频原始 File（图片没有） */
+  file?: File;
+  /** 预览地址：图片=dataUrl，视频=blob objectURL */
+  previewUrl: string;
+  fileName: string;
+};
 
 /** 建一个隐藏 input[type=file]，触发系统选择器，返回选中的文件（multiple=true 可多选） */
 function openFileDialog(multiple = false): Promise<File[]> {
@@ -72,6 +84,60 @@ export async function pickImageDataUrls(): Promise<{ ok: boolean; items?: { data
     return { ok: true, items };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : '读取图片失败' };
+  }
+}
+
+/** 多选媒体（图+视频混合）并按选择顺序返回；图片读成 data URL，视频保留 File + blob 预览地址 */
+export async function pickMediaFiles(): Promise<{ ok: boolean; items?: MediaPick[]; error?: string }> {
+  if (Platform.OS !== 'web') {
+    return { ok: false, error: '原生端暂不支持，请在 Web 端操作' };
+  }
+  const files = await openFileDialog(true);
+  if (!files.length) return { ok: false }; // 用户取消，静默
+  try {
+    const items: MediaPick[] = [];
+    for (const f of files) {
+      if (f.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(f.name)) {
+        items.push({ kind: 'video', file: f, previewUrl: URL.createObjectURL(f), fileName: f.name });
+      } else {
+        const img = await readFileAsDataUrl(f);
+        items.push({ kind: 'image', dataUrl: img.dataUrl, previewUrl: img.dataUrl, fileName: img.fileName });
+      }
+    }
+    return { ok: true, items };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '读取文件失败' };
+  }
+}
+
+/** 视频文件 multipart 直传到指定接口（5 分钟超时，视频大不能沿用 api 的 30s），成功回调相对路径 */
+export async function uploadMediaFile(path: string, file: File): Promise<PickResult> {
+  const token = getAuthToken();
+  if (!token) {
+    return { ok: false, error: '登录已失效，请重新登录' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5 * 60 * 1000);
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      body: form,
+      signal: controller.signal,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, error: json?.message ?? `上传失败（${res.status}）` };
+    }
+    const p = json?.data?.path ?? json?.path;
+    if (!p) return { ok: false, error: '上传响应缺少路径' };
+    return { ok: true, path: p };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && e.name === 'AbortError' ? '上传超时' : '视频上传失败' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

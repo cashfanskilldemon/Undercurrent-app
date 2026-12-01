@@ -42,6 +42,8 @@ export interface PostItem {
   image?: string | null;
   /** 全部配图（多图发帖），单图时与 image 同值 */
   images?: string[] | null;
+  /** 全部视频（发帖带视频时），对应 /post-videos/xxx */
+  videos?: string[] | null;
   quotedPost?: { id: number; authorName: string; authorHandle: string; body: string } | null;
   musicTrackId?: number | null;
   place?: string | null;

@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { BadgeCheck, Play } from 'lucide-react-native';
-import { Alert, Image as RNImage, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { createElement } from 'react';
+import { Alert, Image as RNImage, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ActionBar } from '@/components/action-bar';
 import { Avatar } from '@/components/avatar';
@@ -81,6 +82,38 @@ export function PostCard({ post }: { post: PostItem }) {
           </View>
         ) : null}
 
+        {/* 视频：Web 用原生 <video> 播放；原生端显示占位（点击进详情） */}
+        {(post.videos?.length ?? 0) > 0 ? (
+          <View style={styles.imageGrid}>
+            {post.videos!.map((v) => {
+              const uri = v.startsWith('http') ? v : `${API_BASE}${v}`;
+              const single = (post.videos?.length ?? 0) === 1;
+              return (
+                <View key={v} style={[styles.imageCell, single && styles.imageCellSingle]}>
+                  {Platform.OS === 'web' ? (
+                    createElement('video', {
+                      src: uri,
+                      controls: true,
+                      playsInline: true,
+                      preload: 'metadata',
+                      style: {
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        backgroundColor: '#000',
+                      } as any,
+                    })
+                  ) : (
+                    <View style={styles.videoFallback}>
+                      <Play size={26} color="#ffffff" strokeWidth={2} fill="#ffffff" />
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
         {track ? (
           <View style={styles.attach}>
             <View style={styles.cover}>
@@ -148,6 +181,7 @@ const styles = StyleSheet.create({
   imageCell: { width: '32%', aspectRatio: 1, backgroundColor: colors.accent, flexGrow: 1 },
   imageCellSingle: { width: '100%', aspectRatio: 1.25 },
   imageCellHalf: { width: '49.2%' },
+  videoFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000' },
   tag: { fontSize: 13, lineHeight: 18, color: colors.primary },
   attach: {
     flexDirection: 'row',
