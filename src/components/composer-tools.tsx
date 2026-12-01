@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Music2, Play, Plus, Search, Upload, X, ZoomIn } from 'lucide-react-native';
 import { createElement, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { RegionPicker } from '@/components/region-picker';
@@ -30,8 +30,9 @@ const RATIOS: { label: string; value: number | null }[] = [
   { label: '16:9', value: 16 / 9 },
 ];
 
-/** 通用弹壳：默认底部抽屉；center=true 时居中大面板（图片上传用） */
-function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right }: SheetProps & {
+/** 通用弹壳：默认底部抽屉；center=true 时居中大面板（图片上传用）。
+ *  boxStyle：面板容器的动画样式（发布页从右滑入用）；modalAnim：Modal 自带动画，默认 fade */
+function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right, boxStyle, modalAnim = 'fade' }: SheetProps & {
   title: string;
   children: React.ReactNode;
   center?: boolean;
@@ -39,12 +40,14 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   wide?: boolean;
   onBack?: () => void;
   right?: React.ReactNode;
+  boxStyle?: any;
+  modalAnim?: 'none' | 'fade';
 }) {
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
+    <Modal transparent animationType={modalAnim} onRequestClose={onClose}>
       <View style={[s.overlay, center && s.overlayCenter]}>
         <Pressable style={s.backdrop} onPress={onClose} />
-        <View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide]}>
+        <View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide, boxStyle]}>
           <View style={s.head}>
             <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
             <Text style={s.title}>{title}</Text>
@@ -383,6 +386,25 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(pubSlide, { toValue: 0, duration: 200, useNativeDriver: true }).start();
   }, [activeIdx, stage, pubSlide]);
 
+  /** 发布页从图片页右侧滑入 / 返回时滑回右侧（Modal 自带动画关掉，避免叠加发闪） */
+  const pubEnter = useRef(new Animated.Value(1)).current;
+  const pubLeaving = useRef(false);
+  useEffect(() => {
+    if (stage !== 'publish') { pubLeaving.current = false; return; }
+    pubEnter.setValue(1);
+    Animated.timing(pubEnter, { toValue: 0, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [stage, pubEnter]);
+  /** 返回裁剪页：先滑回右侧再切阶段 */
+  const backFromPublish = () => {
+    if (pubLeaving.current) return;
+    pubLeaving.current = true;
+    Animated.timing(pubEnter, { toValue: 1, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => setStage('add'));
+  };
+  const pubBox = {
+    opacity: pubEnter.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+    transform: [{ translateX: pubEnter.interpolate({ inputRange: [0, 1], outputRange: [0, 260] }) }],
+  };
+
   /** 上传单个媒体：视频走 multipart 直传，图片走 base64 接口 */
   const uploadOne = async (p: Photo): Promise<string> => {
     const res = p.kind === 'video'
@@ -526,7 +548,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         onClose={onClose}
         center
         wide
-        onBack={() => setStage('add')}
+        modalAnim="none"
+        boxStyle={pubBox}
+        onBack={backFromPublish}
         right={
           <Pressable onPress={publish} disabled={busy} hitSlop={8}>
             {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>分享</Text>}
