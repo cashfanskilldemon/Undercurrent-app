@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Minus, Music2, Plus, Search, Upload, X, ZoomIn } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Music2, Plus, Search, Upload, X, ZoomIn } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -48,6 +48,36 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
         </View>
       </View>
     </Modal>
+  );
+}
+
+/** 缩放滑动条：1~3 倍，横向拖动；onChange 回传倍数 */
+function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const width = 150;
+  const trackRef = useRef<any>(null);
+  const update = (pageX: number) => {
+    trackRef.current?.measure((_x: number, _y: number, w: number, _h: number, pageX0: number) => {
+      if (!w) return;
+      const pct = Math.min(1, Math.max(0, (pageX - pageX0) / w));
+      onChange(Math.round((1 + pct * 2) * 10) / 10);
+    });
+  };
+  const responder = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: (_e, g) => update(g.moveX),
+    onPanResponderMove: (_e, g) => update(g.moveX),
+  })).current;
+  const knobPct = (value - 1) / 2;
+  return (
+    <View style={s.zoomSliderRow}>
+      <Text style={s.zoomSliderLabel}>100%</Text>
+      <View ref={trackRef} style={s.zoomSliderTrack} {...responder.panHandlers}>
+        <View style={[s.zoomSliderFill, { width: `${knobPct * 100}%` as any }]} />
+        <View style={[s.zoomSliderKnob, { left: `${knobPct * 100}%` as any }]} />
+      </View>
+      <Text style={s.zoomSliderLabel}>300%</Text>
+    </View>
   );
 }
 
@@ -173,9 +203,22 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setShowRatio(false);
     setZoom(1);
   };
+  /** 菜单弹入弹出动画（0=收起，1=展开） */
+  const ratioAnim = useRef(new Animated.Value(0)).current;
+  const zoomAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(ratioAnim, { toValue: showRatio ? 1 : 0, duration: 160, useNativeDriver: true }).start();
+  }, [showRatio, ratioAnim]);
+  useEffect(() => {
+    Animated.timing(zoomAnim, { toValue: showZoom ? 1 : 0, duration: 160, useNativeDriver: true }).start();
+  }, [showZoom, zoomAnim]);
+
+  /** 收起所有菜单（点画布/按钮外部时调用） */
+  const closeMenus = () => { setShowRatio(false); setShowZoom(false); };
+
   /** 缩放：以 0.1 为步长，范围 1~3 */
-  const stepZoom = (delta: number) => {
-    setZoom((z) => Math.min(3, Math.max(1, Math.round((z + delta) * 10) / 10)));
+  const setZoomValue = (v: number) => {
+    setZoom(Math.min(3, Math.max(1, Math.round(v * 10) / 10)));
   };
 
   // 拖动：PanResponder 处理手势，位移实时跟手。回调里读 ref，避免闭包拿到旧 state
@@ -190,10 +233,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => { startOffset.current = offsetRef.current; setShowThumbs(false); },
       onPanResponderMove: (_e, gesture) => {
+        if (showRatio || showZoom) return;
         setOffset(clampOffsetRef.current({
           x: startOffset.current.x + gesture.dx,
           y: startOffset.current.y + gesture.dy,
         }));
+      },
+      onPanResponderRelease: (_e, gesture) => {
+        if (Math.abs(gesture.dx) < 3 && Math.abs(gesture.dy) < 3 && (showRatio || showZoom)) closeMenus();
       },
     }),
   ).current;
@@ -477,9 +524,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             </>
           ) : null}
 
-          {/* 左下角：比例按钮 + 缩放按钮（同一水平线），各自菜单在上方 */}
+
+          {/* 左下角：比例按钮 + 缩放按钮（同一水平线），菜单弹入弹出 */}
           <View style={s.toolDock}>
-            {showRatio ? (
+            <Animated.View style={[s.menuPop, {
+              opacity: ratioAnim,
+              transform: [{ scale: ratioAnim.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
+              pointerEvents: showRatio ? 'auto' : 'none',
+            }]}>
               <View style={s.ratioMenu}>
                 {RATIOS.map((r) => {
                   const on = ratio === r.value;
@@ -491,18 +543,17 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                   );
                 })}
               </View>
-            ) : null}
-            {showZoom ? (
+            </Animated.View>
+            <Animated.View style={[s.menuPop, {
+              opacity: zoomAnim,
+              transform: [{ scale: zoomAnim.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
+              pointerEvents: showZoom ? 'auto' : 'none',
+            }]}>
               <View style={s.zoomMenu}>
-                <Pressable onPress={() => stepZoom(-0.1)} style={s.zoomMenuBtn} hitSlop={6} accessibilityLabel="缩小">
-                  <Minus size={16} color={colors.foreground} strokeWidth={2} />
-                </Pressable>
                 <Text style={s.zoomMenuText}>{Math.round(zoom * 100)}%</Text>
-                <Pressable onPress={() => stepZoom(0.1)} style={s.zoomMenuBtn} hitSlop={6} accessibilityLabel="放大">
-                  <Plus size={16} color={colors.foreground} strokeWidth={2} />
-                </Pressable>
+                <ZoomSlider value={zoom} onChange={setZoomValue} />
               </View>
-            ) : null}
+            </Animated.View>
             <View style={s.toolRow}>
               <Pressable onPress={() => { setShowRatio((v) => !v); setShowZoom(false); setShowThumbs(false); }} style={s.ratioBtn} accessibilityLabel="裁剪比例">
                 <Crop size={17} color={colors.foreground} strokeWidth={1.9} />
@@ -517,17 +568,17 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           {error ? <Text style={s.cropError}>{error}</Text> : null}
           {/* 右侧翻页箭头：多张时把选择框移到下一张 */}
           {photos.length > 1 ? (
-            <Pressable onPress={nextImage} style={s.cropNext} hitSlop={8} accessibilityLabel="下一张">
+            <Pressable onPress={() => { nextImage(); closeMenus(); }} style={s.cropNext} hitSlop={8} accessibilityLabel="下一张">
               <ArrowRight size={17} color="#ffffff" strokeWidth={2.4} />
             </Pressable>
           ) : null}
-          <View style={[s.cropDockWrap, { bottom: showThumbs ? 58 : 14 }]} pointerEvents="box-none">
+          <View style={s.cropDockWrap} pointerEvents="box-none">
             {showThumbs ? (
               <View style={s.cropDock}>
                 {photos.map((p, i) => (
                   <Pressable
                     key={p.key}
-                    onPress={() => switchTo(i)}
+                    onPress={() => { switchTo(i); closeMenus(); }}
                     style={[s.thumbBox, i === currentIdx && s.thumbActive]}
                     {...dragProps(i)}>
                     <RNImage source={{ uri: thumbUri(p.path ?? p.dataUrl) }} style={s.thumbImg} resizeMode="cover" />
@@ -539,12 +590,12 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                     ) : null}
                   </Pressable>
                 ))}
-                <Pressable onPress={choose} style={s.thumbAdd} accessibilityLabel="添加图片">
-                  <Plus size={22} color={colors.foreground} strokeWidth={2.2} />
-                </Pressable>
-              </View>
+              <Pressable onPress={() => { choose(); closeMenus(); }} style={s.thumbAdd} accessibilityLabel="添加图片">
+                <Plus size={22} color={colors.foreground} strokeWidth={2.2} />
+              </Pressable>
+            </View>
             ) : (
-              <Pressable onPress={() => setShowThumbs(true)} style={s.thumbsOpenBtn} hitSlop={8} accessibilityLabel="展开图片总览">
+              <Pressable onPress={() => { setShowThumbs(true); closeMenus(); }} style={s.thumbsOpenBtn} hitSlop={8} accessibilityLabel="展开图片总览">
                 <ImageIcon size={18} color="#ffffff" strokeWidth={2} />
               </Pressable>
             )}
@@ -864,13 +915,18 @@ const s = StyleSheet.create({
   cropDim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.55)' },
   cropFrameLine: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   ratioDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
-  toolDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 10 },
+  toolDock: { position: 'absolute', left: 14, bottom: 14, alignItems: 'flex-start', zIndex: 20 },
   toolRow: { flexDirection: 'row', gap: 8 },
-  zoomMenu: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingHorizontal: 6, paddingVertical: 4 },
-  zoomMenuBtn: { width: 28, height: 28, borderRadius: 7, backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' },
-  zoomMenuText: { fontSize: 12.5, color: colors.foreground, minWidth: 38, textAlign: 'center' },
+  menuPop: { position: 'absolute', bottom: 42, left: 0, transformOrigin: 'bottom left' as any, zIndex: 22 },
+  zoomMenu: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8 },
+  zoomMenuText: { fontSize: 12.5, color: colors.foreground, minWidth: 34, textAlign: 'center' },
+  zoomSliderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  zoomSliderLabel: { fontSize: 10, color: colors.mutedForeground },
+  zoomSliderTrack: { width: 150, height: 4, borderRadius: 2, backgroundColor: colors.accent, position: 'relative' },
+  zoomSliderFill: { position: 'absolute', left: 0, top: 0, height: 4, borderRadius: 2, backgroundColor: colors.foreground },
+  zoomSliderKnob: { position: 'absolute', top: -6, width: 16, height: 16, borderRadius: 8, backgroundColor: colors.foreground, marginLeft: -8 },
   /* 右下角缩略图条（INS 同款） */
-  cropDockWrap: { position: 'absolute', right: 14, alignItems: 'flex-end', zIndex: 10 },
+  cropDockWrap: { position: 'absolute', right: 14, bottom: 14, alignItems: 'flex-end', zIndex: 10 },
   thumbsOpenBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(20,20,20,0.88)', alignItems: 'center', justifyContent: 'center' },
   cropDock: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(20,20,20,0.88)', borderRadius: 16, padding: 10 },
   cropNext: { position: 'absolute', right: 0, top: '50%', marginTop: -17, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
@@ -884,7 +940,7 @@ const s = StyleSheet.create({
   dockBar: { position: 'absolute', right: 14, bottom: 14, left: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 },
   cropError: { position: 'absolute', left: 14, bottom: 96, fontSize: 12.5, color: '#ff8b8b', zIndex: 10 },
   ratioBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
-  ratioMenu: { marginBottom: 8, borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingVertical: 4, width: 96 },
+  ratioMenu: { borderRadius: 10, backgroundColor: 'rgba(28,28,28,0.96)', borderWidth: 1, borderColor: colors.border, paddingVertical: 4, width: 96 },
   ratioItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingVertical: 7, marginHorizontal: 4, borderRadius: 7 },
   ratioItemOn: { backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.foreground },
   ratioLabel: { fontSize: 12.5, color: colors.mutedForeground },
