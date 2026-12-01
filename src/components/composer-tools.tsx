@@ -11,6 +11,9 @@ import { colors, radius } from '@/constants/theme';
 
 type SheetProps = { onClose: () => void };
 
+/** 一次发帖最多上传的图片数 */
+const MAX_IMAGES = 9;
+
 /** 裁剪比例选项：null 表示原版不裁 */
 const RATIOS: { label: string; value: number | null }[] = [
   { label: '原版', value: null },
@@ -77,9 +80,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   const choose = async () => {
     setError('');
+    const used = picked.length + (preview ? 1 : 0) + queue.length;
+    const remain = MAX_IMAGES - used;
+    if (remain <= 0) { setError('最多上传 9 张图片'); return; }
     const res = await pickImageDataUrls();
     if (!res.ok) { setError(res.error ?? ''); return; }
-    const items = res.items!;
+    const all = res.items!;
+    const items = all.slice(0, remain);
+    if (all.length > remain) setError('最多上传 9 张图片');
     if (!preview) {
       // 拖放层：第一张作当前编辑图，其余进队列
       setPreview(items[0].dataUrl);
