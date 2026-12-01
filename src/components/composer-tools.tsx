@@ -242,6 +242,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const scale = baseScale * zoom;
   const dispW = natural ? natural.w * scale : 0;
   const dispH = natural ? natural.h * scale : 0;
+  /** cover 基准尺寸（zoom=1 时）；渲染固定此尺寸，缩放走 transform 避免 width/height 每帧重排重绘 */
+  const coverW = natural ? natural.w * baseScale : 0;
+  const coverH = natural ? natural.h * baseScale : 0;
 
   /** 把位移限制在图片仍盖住裁剪框的范围内（图片始终铺满裁剪框） */
   const clampOffset = (o: { x: number; y: number }) => {
@@ -320,9 +323,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     };
   }, [showRatio, showZoom]);
 
-  /** 缩放：以 0.1 为步长，范围 1~3 */
+  /** 缩放：连续值，范围 1~3（不量化，量化会在拖动时一顿一顿跳格） */
   const setZoomValue = (v: number) => {
-    setZoom(Math.min(3, Math.max(1, Math.round(v * 10) / 10)));
+    setZoom(Math.min(3, Math.max(1, v)));
   };
 
   // 拖动：PanResponder 处理手势，位移实时跟手。回调里读 ref，避免闭包拿到旧 state
@@ -599,16 +602,18 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             setCanvas({ w: Math.max(120, width), h: Math.max(120, height) });
           }}
           {...responder.panHandlers}>
-          {/* 图片全出血铺满画布（圆角处也占满），200ms 渐显 */}
+          {/* 图片全出血铺满画布（圆角处也占满），200ms 渐显；缩放用 transform 走 GPU 合成保流畅 */}
           <Animated.Image
             source={{ uri: preview }}
             style={{
               position: 'absolute',
-              width: dispW || '100%',
-              height: dispH || '100%',
+              width: coverW || '100%',
+              height: coverH || '100%',
               left: offset.x,
               top: offset.y,
               opacity: fade,
+              transform: [{ scale: zoom }],
+              transformOrigin: '0 0',
             }}
             resizeMode="cover"
           />
