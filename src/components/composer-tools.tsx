@@ -949,10 +949,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       )}>
       <View style={s.persistStack}>
         {/* 裁剪层：未进发布页时常驻，进发布页后隐藏（不卸载） */}
-        <View style={[s.persistLayer, publishing && s.persistHidden]}>{cropLayer}</View>
-        {/* 发布层：选完图就挂载（display:none 时浏览器仍会解码 img），首次展开无需重建 */}
+        <View style={[s.persistLayer, s.persistFill, publishing && s.persistHidden]}>{cropLayer}</View>
+        {/* 发布层：选完图就挂载（visibility:hidden 时浏览器仍会解码 img），首次展开无需重建 */}
         {photos.length > 0 ? (
-          <View style={[s.persistLayer, !publishing && s.persistHidden]}>{publishLayer}</View>
+          <View style={[s.persistLayer, s.persistFill, !publishing && s.persistHidden]}>{publishLayer}</View>
         ) : null}
       </View>
     </Sheet>
@@ -1196,11 +1196,13 @@ const s = StyleSheet.create({
   sheetNarrow: { width: 420, maxHeight: 560 },
   sheetWide: { width: 1060 },
   /* 发布栏：左侧大图固定 720（sheet 宽度动画时图片列恒定不重排）+ 右侧表单（内容 translateX 滑入） */
-  /* 发布/裁剪双面板常驻同一 Modal：切换只改 display，不卸载子树（避免闪 500ms） */
-  persistStack: { position: 'relative' },
-  persistLayer: { position: 'relative' },
-  persistHidden: { display: 'none' },
-  publishBody: { flexDirection: 'row', height: 660 },
+  /* 发布/裁剪双面板常驻同一 Modal：两层绝对定位叠放、高度锁定，切换只改 visibility（不触发 layout、不丢合成层） */
+  persistStack: { position: 'relative', height: 680 },
+  persistLayer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+  persistFill: { height: '100%' },
+  /* 只改 opacity（GPU 合成，零重绘）+ pointerEvents 屏蔽交互；不用 display/visibility（会触发 layout/paint 造成闪烁） */
+  persistHidden: { opacity: 0, pointerEvents: 'none' as any },
+  publishBody: { flexDirection: 'row', height: 680 },
   publishPreview: { width: 720, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
   /* 横向轨道：所有图并排，翻页只改 translateX（合成层，不重排不解码）；宽度由内联样式按张数给。
      alignSelf flex-start 必须：父容器 alignItems center 会把超宽轨道居中，导致整体偏移半张图 */
