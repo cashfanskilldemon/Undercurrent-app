@@ -128,6 +128,21 @@ function PubSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
 /** 常用表情（发布栏配文用） */
 const PUB_EMOJIS = ['😀', '😁', '😂', '🤣', '😊', '😍', '🥰', '😎', '🤩', '😭', '😡', '🥺', '🤔', '🙃', '😴', '🤯', '🥳', '😇', '🫠', '😮‍💨', '👍', '✌️', '🤞', '👏', '🙏', '💪', '🔥', '✨', '💥', '🎧', '🎵', '🎸', '🌙', '⚡', '🖤', '💀', '👀', '🫶', '🧠', '🛸'];
 
+/** 定时发布：未来 7 天（今天/明天 + 具体日期），按天为 key 便于和 datetime-local 字符串互转 */
+const SCH_DAYS = () => Array.from({ length: 7 }, (_, i) => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + i);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return {
+    key: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
+    label: i === 0 ? '今天' : i === 1 ? '明天' : `${d.getMonth() + 1}/${d.getDate()}`,
+  };
+});
+
+/** 整点时段 00:00 ~ 23:00 */
+const SCH_HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+
 /** 缩放滑动条（INS 同款胶囊）：1~3 倍。Web 走原生 pointer 事件，拖动用 rAF 合帧保跟手；原生端 PanResponder 兜底 */
 function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const trackRef = useRef<any>(null);
@@ -886,25 +901,35 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               />
             </View>
             {scheduleOn ? (
-              <View style={s.pubSchedule}>
-                <Text style={s.pubHint}>发布时间</Text>
-                {Platform.OS === 'web'
-                  ? createElement('input', {
-                      type: 'datetime-local',
-                      value: scheduledAt,
-                      onChange: (e: any) => setScheduledAt(e.target.value),
-                      style: {
-                        background: 'transparent', border: 'none', outline: 'none', padding: 0,
-                        color: colors.foreground, fontSize: 13, colorScheme: 'dark',
-                      },
-                    })
-                  : <TextInput
-                      value={scheduledAt}
-                      onChangeText={setScheduledAt}
-                      placeholder="2026-12-03 10:00"
-                      placeholderTextColor={colors.mutedForeground}
-                      style={s.pubScheduleInput}
-                    />}
+              <View style={s.schBox}>
+                <Text style={s.schLabel}>发布日期</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.schDays}>
+                  {SCH_DAYS().map((d) => {
+                    const on = scheduledAt.slice(0, 10) === d.key;
+                    return (
+                      <Pressable
+                        key={d.key}
+                        onPress={() => setScheduledAt(`${d.key}T${scheduledAt.slice(11, 16) || '10:00'}`)}
+                        style={[s.schChip, on && s.schChipOn]}>
+                        <Text style={[s.schChipText, on && s.schChipTextOn]}>{d.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <Text style={s.schLabel}>发布时间</Text>
+                <View style={s.schHours}>
+                  {SCH_HOURS.map((h) => {
+                    const on = scheduledAt.slice(11, 13) === h;
+                    return (
+                      <Pressable
+                        key={h}
+                        onPress={() => setScheduledAt(`${scheduledAt.slice(0, 10)}T${h}:00`)}
+                        style={[s.schHour, on && s.schHourOn]}>
+                        <Text style={[s.schHourText, on && s.schHourTextOn]}>{h}:00</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
             ) : null}
           </View>
@@ -1651,8 +1676,25 @@ const s = StyleSheet.create({
   pubLink: { color: colors.foreground, textDecorationLine: 'underline' },
   pubSectionHead: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pubSectionTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
-  pubSchedule: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2 },
-  pubScheduleInput: { color: colors.foreground, fontSize: 13, textAlign: 'right', minWidth: 150, outlineStyle: 'none' as any },
+  schBox: { paddingTop: 4, paddingBottom: 12, gap: 8 },
+  schLabel: { fontSize: 12, color: colors.mutedForeground },
+  schDays: { flexDirection: 'row', gap: 8, paddingRight: 6 },
+  schChip: {
+    height: 32, paddingHorizontal: 14, borderRadius: 999, backgroundColor: colors.accent,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  schChipOn: { backgroundColor: colors.foreground },
+  schChipText: { fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground },
+  schChipTextOn: { color: colors.background },
+  schHours: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  schHour: {
+    /* 每行 5 个（17.5% + 6 gap ≈ 290 < 304），整行对齐、不会出现半截胶囊 */
+    width: '17.5%', height: 32, borderRadius: 999, backgroundColor: colors.accent,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  schHourOn: { backgroundColor: colors.foreground },
+  schHourText: { fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground },
+  schHourTextOn: { color: colors.background },
   visMenuRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   visCount: { color: colors.mutedForeground, fontSize: 12.5 },
   pubSwTrack: { width: 40, height: 23, borderRadius: 12, backgroundColor: colors.switchTrack, justifyContent: 'center', padding: 2 },
