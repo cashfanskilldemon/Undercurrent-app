@@ -105,7 +105,8 @@ function PubSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
       style: {
         width: 40, height: 23, borderRadius: 12, boxSizing: 'border-box', padding: 2,
         display: 'flex', alignItems: 'center', flexShrink: 0, cursor: 'pointer',
-        backgroundColor: on ? colors.primary : colors.switchTrack,
+        /* 黑白：开启态 cream 反色（轨道 cream、滑块深色），关掉荧光绿 */
+        backgroundColor: on ? colors.foreground : colors.switchTrack,
         transition: 'background-color 160ms ease',
       },
     }, createElement('div', {
@@ -1564,7 +1565,7 @@ function VisibilitySheet({ value, onChange, onClose }: SheetProps & {
                 <Text style={s.visLabel}>{o.label}</Text>
                 <Text style={s.visDesc}>{o.desc}</Text>
               </View>
-              {on ? <Check size={18} color={colors.primary} strokeWidth={2.4} /> : null}
+              {on ? <Check size={18} color={colors.foreground} strokeWidth={2.4} /> : null}
             </Pressable>
           );
         })}
@@ -1695,7 +1696,7 @@ const s = StyleSheet.create({
   pubRowStrong: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.foreground },
   pubBlock: { paddingVertical: 8 },
   pubHint: { marginTop: 3, fontSize: 12, lineHeight: 17, color: colors.mutedForeground },
-  pubLink: { color: colors.primary },
+  pubLink: { color: colors.foreground, textDecorationLine: 'underline' },
   pubSectionHead: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pubSectionTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
   pubSchedule: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2 },
@@ -1710,7 +1711,7 @@ const s = StyleSheet.create({
     textAlignVertical: 'top', outlineStyle: 'none' as any,
   },
   pubSwTrack: { width: 40, height: 23, borderRadius: 12, backgroundColor: colors.switchTrack, justifyContent: 'center', padding: 2 },
-  pubSwTrackOn: { backgroundColor: colors.primary },
+  pubSwTrackOn: { backgroundColor: colors.foreground },
   pubSwThumb: { width: 19, height: 19, borderRadius: 10, backgroundColor: '#dedcd2' },
   pubSwThumbOn: { alignSelf: 'flex-end', backgroundColor: '#101010' },
   visList: { paddingVertical: 6 },
@@ -1728,7 +1729,7 @@ const s = StyleSheet.create({
   collabRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 9 },
   collabName: { flex: 1, color: colors.foreground, fontSize: 14 },
   collabCheck: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  collabCheckOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  collabCheckOn: { backgroundColor: colors.foreground, borderColor: colors.foreground },
   publishError: { marginTop: 14, marginBottom: 8, color: '#ff8b8b', fontSize: 12.5 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
   headRight: { minWidth: 20, alignItems: 'flex-end' },
