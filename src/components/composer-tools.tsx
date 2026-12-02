@@ -438,16 +438,26 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
    *  发布栏随右缘右移滑出，最终整体居中（INS 同款）；返回时反向收回 */
   const pubX = useRef(new Animated.Value(-340)).current;
   const pubLeaving = useRef(false);
+  const pubAnim = useRef<Animated.CompositeAnimation | null>(null);
   const pubSheetW = pubX.interpolate({ inputRange: [-340, 0], outputRange: [730, 1060] });
+  /** 进发布页：同步停在起点并取消上一轮动画，避免首帧沿用旧宽度「闪一下」 */
+  const enterPublish = (idx: number) => {
+    pubAnim.current?.stop();
+    pubAnim.current = null;
+    pubLeaving.current = false;
+    pubX.setValue(-340);
+    setActiveIdx(idx);
+    setStage('publish');
+  };
   useEffect(() => {
     if (stage !== 'publish') { pubLeaving.current = false; return; }
-    pubX.setValue(-340);
     // 隔两帧再启动：让发布页 DOM 挂载 + 首帧布局/绘制先完成，
     // 否则首次展开时「挂载子树 + 布局 + 动画 reflow」挤在同一帧必掉帧
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
-        Animated.timing(pubX, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+        pubAnim.current = Animated.timing(pubX, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false });
+        pubAnim.current.start();
       });
     });
     return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
@@ -456,7 +466,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const backFromPublish = () => {
     if (pubLeaving.current) return;
     pubLeaving.current = true;
-    Animated.timing(pubX, { toValue: -340, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: false }).start(() => setStage('add'));
+    pubAnim.current?.stop();
+    pubAnim.current = Animated.timing(pubX, { toValue: -340, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: false });
+    pubAnim.current.start(({ finished }) => { if (finished) setStage('add'); });
   };
 
   /** 上传单个媒体：视频走 multipart 直传，图片走 base64 接口 */
@@ -531,8 +543,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         const next = await uploadAll(photos, { idx: currentIdx, path });
         setPhotos(next);
         // 从当前正在看的那张接着进入发布页，不要跳回第一张
-        setActiveIdx(currentIdx);
-        setStage('publish');
+        enterPublish(currentIdx);
         return;
       }
       const area = {
@@ -550,8 +561,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       const next = await uploadAll(photos, { idx: currentIdx, path: res.path });
       setPhotos(next);
       // 从当前正在看的那张接着进入发布页，不要跳回第一张
-      setActiveIdx(currentIdx);
-      setStage('publish');
+      enterPublish(currentIdx);
     } catch (e) {
       setError(e instanceof Error ? e.message : '上传失败');
     } finally {
@@ -576,8 +586,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     try {
       const next = await uploadAll(photos);
       setPhotos(next);
-      setActiveIdx(currentIdx);
-      setStage('publish');
+      enterPublish(currentIdx);
     } catch (e) {
       setError(e instanceof Error ? e.message : '上传失败');
     } finally {
