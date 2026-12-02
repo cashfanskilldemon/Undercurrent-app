@@ -32,7 +32,7 @@ const RATIOS: { label: string; value: number | null }[] = [
 
 /** 通用弹壳：默认底部抽屉；center=true 时居中大面板（图片上传用）。
  *  boxStyle：面板容器的动画样式（发布页从右滑入用）；modalAnim：Modal 自带动画，默认 fade */
-function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right, boxStyle, webBoxStyle, headStyle, modalAnim = 'fade' }: SheetProps & {
+function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right, boxStyle, webBoxStyle, headStyle, titleWebStyle, modalAnim = 'fade' }: SheetProps & {
   title: string;
   children: React.ReactNode;
   center?: boolean;
@@ -45,12 +45,17 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   webBoxStyle?: any;
   /** header 宽度覆盖：容器被 clip 时把 header 钉在可视区内，避免右侧按钮被裁掉 */
   headStyle?: any;
+  /** Web 专用：标题外层原生 div style（transform 平移，展开时从 720 布局移到 1060 布局） */
+  titleWebStyle?: any;
   modalAnim?: 'none' | 'fade';
 }) {
+  const titleNode = <Text style={s.title}>{title}</Text>;
   const head = (
     <View style={[s.head, headStyle]}>
       <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
-      <Text style={s.title}>{title}</Text>
+      {Platform.OS === 'web' && titleWebStyle
+        ? createElement('div', { style: titleWebStyle }, titleNode)
+        : titleNode}
       <View style={s.headRight}>{right}</View>
     </View>
   );
@@ -756,7 +761,19 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           <View style={s.publishPanelClip}>
             {Platform.OS === 'web' ? (
               <div style={{
-                ...(StyleSheet.flatten(s.publishPanel) as any),
+                /* 原生 div 不吃 RN 的 paddingHorizontal / borderLeftStyle，必须写成显式 CSS，
+                   否则发布栏没有内边距、TextInput 被挤成一行、字数统计贴着 placeholder */
+                display: 'flex',
+                flexDirection: 'column',
+                boxSizing: 'border-box',
+                width: 340,
+                borderLeftWidth: 1,
+                borderLeftStyle: 'solid',
+                borderLeftColor: colors.border,
+                paddingLeft: 18,
+                paddingRight: 18,
+                paddingTop: 16,
+                paddingBottom: 16,
                 transform: `translateX(${pubOpen ? 0 : 340}px)`,
                 transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
                 willChange: 'transform',
@@ -1002,6 +1019,28 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), clip-path ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
     willChange: 'transform, clip-path',
   } : undefined;
+  /* header 固定 1060 宽（底边框贯穿全宽）。收起态把标题 / 右侧按钮平移回 720 布局的位置，
+     展开态回到 1060 布局：标题居中于整窗、分享贴右缘。纯 transform，不触发布局。 */
+  const headShift = Platform.OS === 'web' ? {
+    transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+    willChange: 'transform',
+  } : undefined;
+  const titleWebStyle = Platform.OS === 'web' ? {
+    ...headShift,
+    transform: `translateX(${pubOpen ? 0 : -170}px)`,
+  } : undefined;
+  const headAction = publishing ? (
+    <Pressable onPress={publish} disabled={busy} hitSlop={8}>
+      {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>分享</Text>}
+    </Pressable>
+  ) : (
+    <Pressable onPress={applyCropAndNext} disabled={busy} hitSlop={8}>
+      {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>继续</Text>}
+    </Pressable>
+  );
+  const rightNode = Platform.OS === 'web'
+    ? createElement('div', { style: { ...headShift, transform: `translateX(${pubOpen ? 0 : -340}px)` } }, headAction)
+    : headAction;
   return (
     <Sheet
       title={publishing ? '创建新帖子' : '裁剪'}
@@ -1011,17 +1050,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       modalAnim="none"
       boxStyle={Platform.OS === 'web' ? undefined : { width: pubSheetW } as any}
       webBoxStyle={webBox}
-      headStyle={Platform.OS === 'web' ? { width: 720 } : undefined}
+      headStyle={Platform.OS === 'web' ? { width: 1060 } : undefined}
+      titleWebStyle={titleWebStyle}
       onBack={publishing ? backFromPublish : closeCrop}
-      right={publishing ? (
-        <Pressable onPress={publish} disabled={busy} hitSlop={8}>
-          {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>分享</Text>}
-        </Pressable>
-      ) : (
-        <Pressable onPress={applyCropAndNext} disabled={busy} hitSlop={8}>
-          {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>继续</Text>}
-        </Pressable>
-      )}>
+      right={rightNode}>
       <View style={s.persistStack}>
         {/* 裁剪层：固定 730 宽，宽度动画期间尺寸恒定，画布不抽搐 */}
         <View style={[s.persistLayer, s.persistCropLayer, publishing && s.persistHidden]}>{cropLayer}</View>
