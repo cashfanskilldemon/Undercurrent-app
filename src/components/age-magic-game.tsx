@@ -15,10 +15,6 @@ const ITEM_HEIGHT = 44;
 const DROPDOWN_MAX_HEIGHT = 288;
 const YEARS = Array.from({ length: THIS_YEAR - 1899 }, (_, i) => THIS_YEAR - i);
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
-const YEAR_OFFSET = Math.max(
-  0,
-  (THIS_YEAR - DEFAULT_YEAR) * ITEM_HEIGHT - (DROPDOWN_MAX_HEIGHT - ITEM_HEIGHT) / 2,
-);
 
 const UNIT: Record<DateField, string> = { year: '年', month: '月', day: '日' };
 const PLACEHOLDER: Record<DateField, string> = { year: '年份', month: '月份', day: '日期' };
@@ -54,6 +50,7 @@ export function AgeMagicGame({
   const [open, setOpen] = useState<DateField | null>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const refs = useRef<Record<DateField, any>>({ year: null, month: null, day: null });
+  const listRef = useRef<any>(null);
 
   useEffect(() => {
     if (age !== null && year === null) setYear(THIS_YEAR - age);
@@ -61,6 +58,32 @@ export function AgeMagicGame({
 
   const daysInMonth = year && month ? new Date(year, month, 0).getDate() : 31;
   const DAYS = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+
+  /** 打开下拉后把当前选中项滚到可视区中间。
+   *  RN Web 上 contentOffset 不生效（列表会停在顶部），所以统一手动 scrollTo。 */
+  useEffect(() => {
+    if (!open) return;
+    const value = open === 'year' ? year : open === 'month' ? month : day;
+    if (value === null) return;
+    const list = open === 'year' ? YEARS : open === 'month' ? MONTHS : DAYS;
+    const idx = list.indexOf(value);
+    if (idx < 0) return;
+    const y = Math.max(0, idx * ITEM_HEIGHT - (DROPDOWN_MAX_HEIGHT - ITEM_HEIGHT) / 2);
+    const apply = () => {
+      const node: any = listRef.current;
+      if (node?.scrollTo) node.scrollTo({ y, animated: false });
+      // Web 兜底：直接写 DOM scrollTop
+      const el = node?.getScrollableNode?.() ?? node;
+      if (el && typeof el.scrollTop === 'number') el.scrollTop = y;
+    };
+    apply();
+    const t = setTimeout(apply, 0);
+    const t2 = setTimeout(apply, 60);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(t2);
+    };
+  }, [open, year, month, day, daysInMonth]);
 
   const update = (next: Selection) => {
     const y = next.year !== undefined ? next.year : year;
@@ -191,9 +214,9 @@ export function AgeMagicGame({
         {anchor && open ? (
           <View style={[styles.dropdown, { top: anchor.top, left: anchor.left, width: anchor.width }]}>
             <ScrollView
+              ref={listRef}
               style={styles.dropdownScroll}
-              showsVerticalScrollIndicator
-              contentOffset={open === 'year' ? { x: 0, y: YEAR_OFFSET } : undefined}>
+              showsVerticalScrollIndicator>
               {options.map((n) => {
                 const on = selected === n;
                 return (
