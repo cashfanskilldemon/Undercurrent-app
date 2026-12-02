@@ -379,13 +379,11 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     Animated.timing(pubSlide, { toValue: 0, duration: 200, useNativeDriver: true }).start();
   }, [activeIdx, stage, pubSlide]);
 
-  /** 发布栏从图片右缘向右滑出：布局恒定（图片列 720 不动），内容整体 translateX -340→0；
-   *  弹层宽度同步 730→1060（左缘不动右缘扩展），避免切阶段瞬间宽度突变闪一下 */
+  /** 发布页展开：宽度 730→1060 由居中布局均摊到两侧——图片列随左缘左移、
+   *  发布栏随右缘右移滑出，最终整体居中（INS 同款）；返回时反向收回 */
   const pubX = useRef(new Animated.Value(-340)).current;
   const pubLeaving = useRef(false);
-  /** 弹层宽度与居中补偿：宽度 730→1060 时居中布局会让左缘左移 165，translateX 0→165 补回，实现「左缘固定向右长大」 */
   const pubSheetW = pubX.interpolate({ inputRange: [-340, 0], outputRange: [730, 1060] });
-  const pubSheetShift = pubX.interpolate({ inputRange: [-340, 0], outputRange: [0, 165] });
   useEffect(() => {
     if (stage !== 'publish') { pubLeaving.current = false; return; }
     pubX.setValue(-340);
@@ -541,7 +539,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         center
         wide
         modalAnim="none"
-        boxStyle={{ width: pubSheetW, transform: [{ translateX: pubSheetShift }] } as any}
+        boxStyle={{ width: pubSheetW } as any}
         onBack={backFromPublish}
         right={
           <Pressable onPress={publish} disabled={busy} hitSlop={8}>
