@@ -30,6 +30,7 @@ import {
   QuotePicker,
   StickerPicker,
 } from '@/components/composer-tools';
+import type { PublishExtras } from '@/components/composer-tools';
 import { colors, radius, space } from '@/constants/theme';
 import { api, API_BASE } from '@/lib/api';
 import { useComposer } from '@/lib/composer';
@@ -125,8 +126,8 @@ export function ComposerDialog() {
     }
   }
 
-  /** 图片发布栏点「分享」：带上多图与配文直接提交 */
-  async function submitWithImages(paths: string[], caption: string) {
+  /** 图片发布栏点「分享」：带上多图、配文与发布设置直接提交 */
+  async function submitWithImages(paths: string[], caption: string, extra?: PublishExtras) {
     if (saving) return;
     setSaving(true);
     setError('');
@@ -139,8 +140,17 @@ export function ComposerDialog() {
         images: paths.length ? paths : undefined,
         quotedPostId: quoted?.id,
         musicTrackId: music?.id,
-        place: place ?? undefined,
+        place: extra?.place ?? place ?? undefined,
         poll: poll ?? undefined,
+        visibility: extra?.visibility,
+        collaborators: extra?.collaborators?.length ? extra.collaborators : undefined,
+        aiLabel: extra?.aiLabel,
+        scheduledAt: extra?.scheduledAt,
+        hideCounts: extra?.hideCounts,
+        commentsDisabled: extra?.commentsDisabled,
+        shareThreads: extra?.shareThreads,
+        autoThreads: extra?.autoThreads,
+        altText: extra?.altText,
       };
       await api.post('/api/posts', payload);
       bumpRefresh();
@@ -403,10 +413,10 @@ export function ComposerDialog() {
         <ImagePicker
           onClose={() => setTool(null)}
           profile={me.data}
-          onPick={(paths, caption) => {
+          onPick={(paths, caption, extra) => {
             setImages(paths);
             setBody(caption);
-            void submitWithImages(paths, caption);
+            void submitWithImages(paths, caption, extra);
           }}
         />
       ) : null}

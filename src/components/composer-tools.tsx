@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Crop, Image as ImageIcon, MapPin, Music2, Play, Plus, Search, Upload, X, ZoomIn } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Crop, EyeOff, Globe, Image as ImageIcon, Lock, MapPin, Music2, Play, Plus, Search, Smile, Upload, UserPlus, X, ZoomIn } from 'lucide-react-native';
 import { createElement, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -6,7 +6,7 @@ import { Avatar } from '@/components/avatar';
 import { RegionPicker } from '@/components/region-picker';
 import { API_BASE, api } from '@/lib/api';
 import { pickAndUpload, pickMediaFiles, cropImageDataUrl, readImageMeta, downscaleDataUrl, uploadDataUrl, uploadMediaFile } from '@/lib/image-upload';
-import type { Paged, PostItem, Sticker, TrackBrief } from '@/lib/types';
+import type { Paged, PostItem, Sticker, TrackBrief, UserProfile } from '@/lib/types';
 import { colors, radius } from '@/constants/theme';
 
 type SheetProps = { onClose: () => void };
@@ -15,6 +15,20 @@ type SheetProps = { onClose: () => void };
 const MAX_IMAGES = 9;
 
 type Photo = { key: string; kind: 'image' | 'video'; dataUrl: string; file?: File; fileName: string; path?: string };
+
+/** 发布栏的附带设置（随发帖一起提交） */
+export type PublishExtras = {
+  place?: string;
+  collaborators?: number[];
+  aiLabel?: boolean;
+  scheduledAt?: string;
+  visibility?: 'public' | 'private' | 'blocked';
+  shareThreads?: boolean;
+  hideCounts?: boolean;
+  commentsDisabled?: boolean;
+  autoThreads?: boolean;
+  altText?: string;
+};
 
 /** 路径是否视频（上传后按前缀判断，发布流与帖子卡共用） */
 const isVideoPath = (p: string) => p.startsWith('/post-videos/');
@@ -80,6 +94,46 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
     </Modal>
   );
 }
+
+/** 发布栏开关：Web 走原生 div + CSS transition（开启色/滑块位移都由合成器插值），原生端 View 兜底 */
+function PubSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  if (Platform.OS === 'web') {
+    return createElement('div', {
+      role: 'switch',
+      'aria-checked': on,
+      onClick: (e: any) => { e.stopPropagation(); onChange(!on); },
+      style: {
+        width: 40, height: 23, borderRadius: 12, boxSizing: 'border-box', padding: 2,
+        display: 'flex', alignItems: 'center', flexShrink: 0, cursor: 'pointer',
+        backgroundColor: on ? colors.primary : colors.switchTrack,
+        transition: 'background-color 160ms ease',
+      },
+    }, createElement('div', {
+      style: {
+        width: 19, height: 19, borderRadius: 10,
+        backgroundColor: on ? '#101010' : '#dedcd2',
+        transform: `translateX(${on ? 17 : 0}px)`,
+        transition: 'transform 160ms cubic-bezier(0.22,1,0.36,1), background-color 160ms ease',
+        willChange: 'transform',
+      },
+    }));
+  }
+  return (
+    <Pressable onPress={() => onChange(!on)} style={[s.pubSwTrack, on && s.pubSwTrackOn]}>
+      <View style={[s.pubSwThumb, on && s.pubSwThumbOn]} />
+    </Pressable>
+  );
+}
+
+/** 常用表情（发布栏配文用） */
+const PUB_EMOJIS = ['😀', '😁', '😂', '🤣', '😊', '😍', '🥰', '😎', '🤩', '😭', '😡', '🥺', '🤔', '🙃', '😴', '🤯', '🥳', '😇', '🫠', '😮‍💨', '👍', '✌️', '🤞', '👏', '🙏', '💪', '🔥', '✨', '💥', '🎧', '🎵', '🎸', '🌙', '⚡', '🖤', '💀', '👀', '🫶', '🧠', '🛸'];
+
+/** 可见范围选项（分享到 Threads 用） */
+const VIS_OPTIONS = [
+  { key: 'public', label: '公开', desc: '所有人可见' },
+  { key: 'private', label: '私密', desc: '仅自己可见' },
+  { key: 'blocked', label: '屏蔽', desc: '不在发现页展示，仅关注者可看' },
+] as const;
 
 /** 缩放滑动条（INS 同款胶囊）：1~3 倍。Web 走原生 pointer 事件，拖动用 rAF 合帧保跟手；原生端 PanResponder 兜底 */
 function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
@@ -182,7 +236,7 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
 
 /* ---------------- 1. 图片上传面板：拖拽区 + 从电脑中选择（多图 + 排序 + 发布栏） ---------------- */
 export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
-  onPick: (paths: string[], caption: string) => void;
+  onPick: (paths: string[], caption: string, extra?: PublishExtras) => void;
   profile?: { name: string; hue: number; avatar?: string | null } | null;
 }) {
   /**
@@ -197,6 +251,25 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   /** 发布栏当前预览的第几张 */
   const [activeIdx, setActiveIdx] = useState(0);
   const [caption, setCaption] = useState('');
+  /* 发布栏设置项 */
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [place, setPlace] = useState<string | null>(null);
+  const [collabOpen, setCollabOpen] = useState(false);
+  const [collaborators, setCollaborators] = useState<{ id: number; name: string; hue: number; avatar?: string | null }[]>([]);
+  const [aiLabel, setAiLabel] = useState(false);
+  const [scheduleOn, setScheduleOn] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [shareThreads, setShareThreads] = useState(true);
+  const [visibility, setVisibility] = useState<'public' | 'private' | 'blocked'>('public');
+  const [visOpen, setVisOpen] = useState(false);
+  const [showShare, setShowShare] = useState(true);
+  const [showA11y, setShowA11y] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [hideCounts, setHideCounts] = useState(false);
+  const [commentsOff, setCommentsOff] = useState(false);
+  const [autoThreads, setAutoThreads] = useState(false);
+  const [altText, setAltText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   /** 由 photos 派生：当前编辑图与已上传路径列表 */
@@ -639,7 +712,18 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const publish = () => {
     if (!picked.length || busy) return;
     if (!caption.trim()) { setError('请填写配文'); return; }
-    onPick(picked, caption.trim());
+    onPick(picked, caption.trim(), {
+      place: place ?? undefined,
+      collaborators: collaborators.map((c) => c.id),
+      aiLabel,
+      scheduledAt: scheduleOn ? scheduledAt : undefined,
+      visibility,
+      shareThreads,
+      hideCounts,
+      commentsDisabled: commentsOff,
+      autoThreads,
+      altText: altText.trim() || undefined,
+    });
   };
 
   const thumbUri = (src: string) => src.startsWith('http') || src.startsWith('data:') ? src : `${API_BASE}${src}`;
@@ -742,6 +826,175 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           {slides}
         </Animated.View>
       );
+    /** 定时发布默认值：明天 10:00（datetime-local 需要 T 分隔） */
+    const defaultSchedule = () => {
+      const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      d.setHours(10, 0, 0, 0);
+      const p = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    const visLabel = VIS_OPTIONS.find((o) => o.key === visibility)?.label ?? '公开';
+    /** 发布栏内容：配文区 + 设置项。Web 由外层 div 滚动，原生由 ScrollView 滚动 */
+    const panelContent = (
+      <View style={[s.pubPanelInner, Platform.OS === 'web' && ({ userSelect: 'none' } as any)]}>
+        <View style={s.pubComposer}>
+          <View style={s.publishUser}>
+            <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
+            <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
+          </View>
+          <TextInput
+            multiline
+            value={caption}
+            onChangeText={setCaption}
+            placeholder="添加配文…"
+            placeholderTextColor={colors.mutedForeground}
+            maxLength={280}
+            style={s.publishInput}
+          />
+          <View style={s.pubFoot}>
+            <Pressable onPress={() => setEmojiOpen((v) => !v)} style={s.pubIconBtn} hitSlop={6}>
+              <Smile size={20} color={emojiOpen ? colors.foreground : colors.mutedForeground} strokeWidth={1.9} />
+            </Pressable>
+            <Text style={s.publishCountInline}>{caption.length}/280</Text>
+          </View>
+          {emojiOpen ? (
+            <View style={s.emojiPanel}>
+              {PUB_EMOJIS.map((e) => (
+                <Pressable key={e} onPress={() => setCaption((c) => (c + e).slice(0, 280))} style={s.emojiCell}>
+                  <Text style={s.emojiText}>{e}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </View>
+
+        <View style={s.pubList}>
+          <Pressable onPress={() => setPlaceOpen(true)} style={s.pubRow}>
+            <Text selectable={false} style={[s.pubRowText, !place && s.pubRowMuted]} numberOfLines={1}>{place || '添加地点'}</Text>
+            <MapPin size={18} color={place ? colors.foreground : colors.mutedForeground} strokeWidth={1.9} />
+          </Pressable>
+          <Pressable onPress={() => setCollabOpen(true)} style={s.pubRow}>
+            <Text selectable={false} style={[s.pubRowText, !collaborators.length && s.pubRowMuted]} numberOfLines={1}>
+              {collaborators.length ? `${collaborators.length} 位合作者` : '添加合作者'}
+            </Text>
+            <UserPlus size={18} color={collaborators.length ? colors.foreground : colors.mutedForeground} strokeWidth={1.9} />
+          </Pressable>
+
+          <View style={s.pubBlock}>
+            <View style={s.pubRow}>
+              <Text style={s.pubRowStrong}>添加 AI 标签</Text>
+              <PubSwitch on={aiLabel} onChange={(v) => setAiLabel(v)} />
+            </View>
+            <Text style={s.pubHint}>
+              使用 AI 制作的逼真照片和视频必须添加这个标签。用户会在你的内容中看到它。 <Text style={s.pubLink}>详细了解</Text>
+            </Text>
+          </View>
+
+          <View style={s.pubBlock}>
+            <View style={s.pubRow}>
+              <Text style={s.pubRowStrong}>定时发布内容</Text>
+              <PubSwitch
+                on={scheduleOn}
+                onChange={(v) => { setScheduleOn(v); if (v && !scheduledAt) setScheduledAt(defaultSchedule()); }}
+              />
+            </View>
+            {scheduleOn ? (
+              <View style={s.pubSchedule}>
+                <Text style={s.pubHint}>发布时间</Text>
+                {Platform.OS === 'web'
+                  ? createElement('input', {
+                      type: 'datetime-local',
+                      value: scheduledAt,
+                      onChange: (e: any) => setScheduledAt(e.target.value),
+                      style: {
+                        background: 'transparent', border: 'none', outline: 'none', padding: 0,
+                        color: colors.foreground, fontSize: 13, colorScheme: 'dark',
+                      },
+                    })
+                  : <TextInput
+                      value={scheduledAt}
+                      onChangeText={setScheduledAt}
+                      placeholder="2026-12-03 10:00"
+                      placeholderTextColor={colors.mutedForeground}
+                      style={s.pubScheduleInput}
+                    />}
+              </View>
+            ) : null}
+          </View>
+
+          <Pressable onPress={() => setShowShare((v) => !v)} style={s.pubSectionHead}>
+            <Text style={s.pubSectionTitle}>分享到</Text>
+            {showShare
+              ? <ChevronUp size={16} color={colors.mutedForeground} strokeWidth={2} />
+              : <ChevronDown size={16} color={colors.mutedForeground} strokeWidth={2} />}
+          </Pressable>
+          {showShare ? (
+            <Pressable onPress={() => setVisOpen(true)} style={s.shareBox}>
+              <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={26} />
+              <View style={s.shareMetaBox}>
+                <Text style={s.shareName} numberOfLines={1}>{profile?.name ?? ''}</Text>
+                <Text style={s.shareMeta}>Threads · {visLabel}</Text>
+              </View>
+              <PubSwitch on={shareThreads} onChange={(v) => setShareThreads(v)} />
+            </Pressable>
+          ) : null}
+
+          <Pressable onPress={() => setShowA11y((v) => !v)} style={s.pubSectionHead}>
+            <Text style={s.pubSectionTitle}>辅助功能</Text>
+            {showA11y
+              ? <ChevronUp size={16} color={colors.mutedForeground} strokeWidth={2} />
+              : <ChevronDown size={16} color={colors.mutedForeground} strokeWidth={2} />}
+          </Pressable>
+          {showA11y ? (
+            <TextInput
+              multiline
+              value={altText}
+              onChangeText={setAltText}
+              placeholder="添加替代文本，描述照片内容"
+              placeholderTextColor={colors.mutedForeground}
+              style={s.altInput}
+            />
+          ) : null}
+
+          <Pressable onPress={() => setShowAdvanced((v) => !v)} style={s.pubSectionHead}>
+            <Text style={s.pubSectionTitle}>高级设置</Text>
+            {showAdvanced
+              ? <ChevronUp size={16} color={colors.mutedForeground} strokeWidth={2} />
+              : <ChevronDown size={16} color={colors.mutedForeground} strokeWidth={2} />}
+          </Pressable>
+          {showAdvanced ? (
+            <>
+              <View style={s.pubBlock}>
+                <View style={s.pubRow}>
+                  <Text style={s.pubRowStrong}>隐藏这篇帖子的获赞数和浏览量</Text>
+                  <PubSwitch on={hideCounts} onChange={(v) => setHideCounts(v)} />
+                </View>
+                <Text style={s.pubHint}>
+                  只有你能看到这篇帖子的获赞数和浏览量。你可以稍后在帖子顶部的 ⋯ 菜单中更改这项设置。如需隐藏其他用户帖子的获赞数，请前往你的账户设置。 <Text style={s.pubLink}>详细了解</Text>
+                </Text>
+              </View>
+              <View style={s.pubBlock}>
+                <View style={s.pubRow}>
+                  <Text style={s.pubRowStrong}>关闭评论功能</Text>
+                  <PubSwitch on={commentsOff} onChange={(v) => setCommentsOff(v)} />
+                </View>
+                <Text style={s.pubHint}>你可以稍后点击帖子顶部的 ⋯ 菜单来更改这项设置。</Text>
+              </View>
+              <View style={s.pubBlock}>
+                <View style={s.pubRow}>
+                  <Text style={s.pubRowStrong}>自动分享到 Threads</Text>
+                  <PubSwitch on={autoThreads} onChange={(v) => setAutoThreads(v)} />
+                </View>
+                <Text style={s.pubHint}>始终把帖子分享到 Threads。你可以在 Threads 设置中更改分享对象。 <Text style={s.pubLink}>详细了解</Text></Text>
+              </View>
+            </>
+          ) : null}
+
+          {error ? <Text style={s.publishError}>{error}</Text> : null}
+        </View>
+      </View>
+    );
+
     const publishLayer = (
         <View style={s.publishBody}>
           <View style={s.publishPreview}>
@@ -767,56 +1020,29 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           <View style={s.publishPanelClip}>
             {Platform.OS === 'web' ? (
               <div style={{
-                /* 原生 div 不吃 RN 的 paddingHorizontal / borderLeftStyle，必须写成显式 CSS，
-                   否则发布栏没有内边距、TextInput 被挤成一行、字数统计贴着 placeholder */
+                /* 原生 div 不吃 RN 的 paddingHorizontal / borderLeftStyle，必须写成显式 CSS；
+                   高度锁 100%（680）并 overflow-y:auto——设置项比可视区高，右栏自己滚 */
                 display: 'flex',
                 flexDirection: 'column',
                 boxSizing: 'border-box',
+                height: '100%',
                 width: 340,
                 borderLeftWidth: 1,
                 borderLeftStyle: 'solid',
                 borderLeftColor: colors.border,
-                paddingLeft: 18,
-                paddingRight: 18,
-                paddingTop: 16,
-                paddingBottom: 16,
+                overflowY: 'auto',
+                overflowX: 'hidden',
+                scrollbarWidth: 'thin',
+                scrollbarColor: 'rgba(255,255,255,0.16) transparent',
                 transform: `translateX(${pubOpen ? 0 : 340}px)`,
                 transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
                 willChange: 'transform',
               }}>
-                <View style={s.publishUser}>
-                  <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
-                  <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
-                </View>
-                <TextInput
-                  multiline
-                  value={caption}
-                  onChangeText={setCaption}
-                  placeholder="添加配文…"
-                  placeholderTextColor={colors.mutedForeground}
-                  maxLength={280}
-                  style={s.publishInput}
-                />
-                <Text style={s.publishCount}>{caption.length}/280</Text>
-                {error ? <Text style={s.publishError}>{error}</Text> : null}
+                {panelContent}
               </div>
             ) : (
               <Animated.View style={[s.publishPanel, { transform: [{ translateX: pubX }] }]}>
-                <View style={s.publishUser}>
-                  <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
-                  <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
-                </View>
-                <TextInput
-                  multiline
-                  value={caption}
-                  onChangeText={setCaption}
-                  placeholder="添加配文…"
-                  placeholderTextColor={colors.mutedForeground}
-                  maxLength={280}
-                  style={s.publishInput}
-                />
-                <Text style={s.publishCount}>{caption.length}/280</Text>
-                {error ? <Text style={s.publishError}>{error}</Text> : null}
+                <ScrollView showsVerticalScrollIndicator={false}>{panelContent}</ScrollView>
               </Animated.View>
             )}
           </View>
@@ -1049,6 +1275,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     ? createElement('div', { style: { ...headShift, transform: `translateX(${pubOpen ? 0 : -340}px)` } }, headAction)
     : headAction;
   return (
+    <>
     <Sheet
       title={publishing ? '创建新帖子' : '裁剪'}
       onClose={onClose}
@@ -1069,7 +1296,26 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           <View style={[s.persistLayer, s.persistPublishLayer, !publishing && s.persistHidden]}>{publishLayer}</View>
         ) : null}
       </View>
-    </Sheet>
+      </Sheet>
+      {/* 发布栏二级弹层：地点 / 合作者 / 可见范围 */}
+      {placeOpen ? (
+        <PlacePicker
+          value={place}
+          onChange={(v) => { setPlace(v); setPlaceOpen(false); }}
+          onClose={() => setPlaceOpen(false)}
+        />
+      ) : null}
+      {collabOpen ? (
+        <CollaboratorSheet
+          value={collaborators}
+          onChange={(v) => { setCollaborators(v); setCollabOpen(false); }}
+          onClose={() => setCollabOpen(false)}
+        />
+      ) : null}
+      {visOpen ? (
+        <VisibilitySheet value={visibility} onChange={(v) => setVisibility(v)} onClose={() => setVisOpen(false)} />
+      ) : null}
+    </>
   );
 }
 
@@ -1300,6 +1546,96 @@ export function PlacePicker({ value, onChange, onClose }: SheetProps & {
   );
 }
 
+/** 可见范围选择：公开 / 私密 / 屏蔽 */
+function VisibilitySheet({ value, onChange, onClose }: SheetProps & {
+  value: 'public' | 'private' | 'blocked';
+  onChange: (v: 'public' | 'private' | 'blocked') => void;
+}) {
+  return (
+    <Sheet title="谁可以看到这篇帖子" onClose={onClose} center narrow>
+      <View style={s.visList}>
+        {VIS_OPTIONS.map((o) => {
+          const on = value === o.key;
+          const Icon = o.key === 'public' ? Globe : o.key === 'private' ? Lock : EyeOff;
+          return (
+            <Pressable key={o.key} onPress={() => { onChange(o.key); onClose(); }} style={s.visRow}>
+              <View style={s.visIcon}><Icon size={18} color={colors.foreground} strokeWidth={1.9} /></View>
+              <View style={s.visTextBox}>
+                <Text style={s.visLabel}>{o.label}</Text>
+                <Text style={s.visDesc}>{o.desc}</Text>
+              </View>
+              {on ? <Check size={18} color={colors.primary} strokeWidth={2.4} /> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </Sheet>
+  );
+}
+
+/** 合作者选择：搜索用户 + 多选，点「完成」一次性回写 */
+function CollaboratorSheet({ value, onChange, onClose }: SheetProps & {
+  value: { id: number; name: string; hue: number; avatar?: string | null }[];
+  onChange: (v: { id: number; name: string; hue: number; avatar?: string | null }[]) => void;
+}) {
+  const [q, setQ] = useState('');
+  const [list, setList] = useState<UserProfile[]>([]);
+  const [sel, setSel] = useState(value);
+
+  useEffect(() => {
+    let alive = true;
+    const timer = setTimeout(() => {
+      api.get<UserProfile[]>('/api/users/suggested', { q, limit: 24 })
+        .then((r) => { if (alive) setList(Array.isArray(r) ? r : []); })
+        .catch(() => { if (alive) setList([]); });
+    }, 200);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [q]);
+
+  const toggle = (u: UserProfile) => {
+    setSel((prev) => (
+      prev.some((p) => p.id === u.id)
+        ? prev.filter((p) => p.id !== u.id)
+        : [...prev, { id: u.id, name: u.name, hue: u.hue ?? 0, avatar: u.avatar }]
+    ));
+  };
+
+  return (
+    <Sheet
+      title="添加合作者"
+      onClose={onClose}
+      center
+      narrow
+      right={<Pressable onPress={() => { onChange(sel); onClose(); }} hitSlop={8}><Text style={s.headAction}>完成</Text></Pressable>}>
+      <View style={s.collabSearch}>
+        <Search size={15} color={colors.mutedForeground} />
+        <TextInput
+          value={q}
+          onChangeText={setQ}
+          placeholder="搜索用户"
+          placeholderTextColor={colors.mutedForeground}
+          style={s.collabInput}
+        />
+      </View>
+      <ScrollView style={s.collabList} keyboardShouldPersistTaps="handled">
+        {list.map((u) => {
+          const on = sel.some((p) => p.id === u.id);
+          return (
+            <Pressable key={u.id} onPress={() => toggle(u)} style={s.collabRow}>
+              <Avatar name={u.name} hue={u.hue ?? 0} avatar={u.avatar} size={32} />
+              <Text style={s.collabName} numberOfLines={1}>{u.name}</Text>
+              <View style={[s.collabCheck, on && s.collabCheckOn]}>
+                {on ? <Check size={13} color={colors.background} strokeWidth={3} /> : null}
+              </View>
+            </Pressable>
+          );
+        })}
+        {!list.length ? <Text style={s.empty}>没有找到用户</Text> : null}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
 const s = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
   overlayCenter: { justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.35)' },
@@ -1336,12 +1672,64 @@ const s = StyleSheet.create({
   pagerText: { color: '#ffffff', fontSize: 12.5 },
   /* 发布栏裁剪容器：宽度恒定 340，flex 布局稳定（图片列不会被挤压）；内容用 translateX 滑入滑出 */
   publishPanelClip: { width: 340, overflow: 'hidden' },
-  publishPanel: { width: 340, borderLeftWidth: 1, borderLeftColor: colors.border, paddingHorizontal: 18, paddingVertical: 16 },
+  publishPanel: { width: 340, borderLeftWidth: 1, borderLeftColor: colors.border },
+  pubPanelInner: { paddingBottom: 28 },
+  pubComposer: { paddingTop: 16, paddingHorizontal: 18, position: 'relative' },
   publishUser: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   publishUserName: { color: colors.foreground, fontSize: 14, fontWeight: '600' },
-  publishInput: { minHeight: 170, marginTop: 14, color: colors.foreground, fontSize: 14, textAlignVertical: 'top', outlineStyle: 'none' as any },
-  publishCount: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, color: colors.mutedForeground, fontSize: 12, textAlign: 'right' },
-  publishError: { marginTop: 14, color: '#ff8b8b', fontSize: 12.5 },
+  publishInput: { minHeight: 140, marginTop: 14, color: colors.foreground, fontSize: 14, textAlignVertical: 'top', outlineStyle: 'none' as any },
+  pubFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
+  pubIconBtn: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  publishCountInline: { color: colors.mutedForeground, fontSize: 12 },
+  emojiPanel: {
+    position: 'absolute', left: 18, right: 18, bottom: 62, padding: 8, borderRadius: 14,
+    backgroundColor: colors.elevated, flexDirection: 'row', flexWrap: 'wrap', zIndex: 30,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 16px 40px rgba(0,0,0,0.55)' } as any) : { elevation: 10 }),
+  },
+  emojiCell: { width: '12.5%', height: 36, alignItems: 'center', justifyContent: 'center' },
+  emojiText: { fontSize: 21 },
+  pubList: { paddingHorizontal: 18 },
+  pubRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  pubRowText: { flex: 1, fontSize: 14, color: colors.foreground },
+  pubRowMuted: { color: colors.mutedForeground },
+  pubRowStrong: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.foreground },
+  pubBlock: { paddingVertical: 8 },
+  pubHint: { marginTop: 3, fontSize: 12, lineHeight: 17, color: colors.mutedForeground },
+  pubLink: { color: colors.primary },
+  pubSectionHead: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pubSectionTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  pubSchedule: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2 },
+  pubScheduleInput: { color: colors.foreground, fontSize: 13, textAlign: 'right', minWidth: 150, outlineStyle: 'none' as any },
+  shareBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 14 },
+  shareMetaBox: { flex: 1, gap: 1 },
+  shareName: { color: colors.foreground, fontSize: 13.5, fontWeight: '600' },
+  shareMeta: { color: colors.mutedForeground, fontSize: 12.5 },
+  altInput: {
+    minHeight: 64, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12,
+    backgroundColor: colors.input, color: colors.foreground, fontSize: 13,
+    textAlignVertical: 'top', outlineStyle: 'none' as any,
+  },
+  pubSwTrack: { width: 40, height: 23, borderRadius: 12, backgroundColor: colors.switchTrack, justifyContent: 'center', padding: 2 },
+  pubSwTrackOn: { backgroundColor: colors.primary },
+  pubSwThumb: { width: 19, height: 19, borderRadius: 10, backgroundColor: '#dedcd2' },
+  pubSwThumbOn: { alignSelf: 'flex-end', backgroundColor: '#101010' },
+  visList: { paddingVertical: 6 },
+  visRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
+  visIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  visTextBox: { flex: 1, gap: 2 },
+  visLabel: { color: colors.foreground, fontSize: 14, fontWeight: '600' },
+  visDesc: { color: colors.mutedForeground, fontSize: 12 },
+  collabSearch: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 12, marginBottom: 6,
+    height: 38, borderRadius: 10, backgroundColor: colors.input, paddingHorizontal: 12,
+  },
+  collabInput: { flex: 1, color: colors.foreground, fontSize: 13.5, outlineStyle: 'none' as any },
+  collabList: { maxHeight: 340, flexGrow: 0 },
+  collabRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 9 },
+  collabName: { flex: 1, color: colors.foreground, fontSize: 14 },
+  collabCheck: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  collabCheckOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  publishError: { marginTop: 14, marginBottom: 8, color: '#ff8b8b', fontSize: 12.5 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
   headRight: { minWidth: 20, alignItems: 'flex-end' },
   headAction: { fontSize: 14.5, fontWeight: '600', color: colors.foreground },

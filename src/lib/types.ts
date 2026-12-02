@@ -261,6 +261,19 @@ export interface CreatePostPayload {
   musicTrackId?: number;
   place?: string;
   poll?: { durationH: number; options: string[] };
+  /** 可见范围：public 公开 / private 私密 / blocked 屏蔽 */
+  visibility?: 'public' | 'private' | 'blocked';
+  /** 合作者用户 id */
+  collaborators?: number[];
+  aiLabel?: boolean;
+  /** 定时发布时间（ISO 或 yyyy-MM-ddTHH:mm） */
+  scheduledAt?: string;
+  /** 隐藏这篇帖子的获赞数与浏览量 */
+  hideCounts?: boolean;
+  commentsDisabled?: boolean;
+  shareThreads?: boolean;
+  autoThreads?: boolean;
+  altText?: string;
 }
 
 /** 公共表情包 */
