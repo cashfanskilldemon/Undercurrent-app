@@ -633,9 +633,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       } as any
     : {});
 
-  // 发布阶段：左侧大图预览 + 右侧发布栏（INS 同款）
-  if (stage === 'publish') {
-    const trackWidth = PUB_SLIDE_W * picked.length;
+  // 发布阶段内容：左侧大图预览 + 右侧发布栏（INS 同款）
+  // 无条件预构建，配合下方双面板 display 切换，避免首次展开时重建子树/重新解码
+  const trackWidth = PUB_SLIDE_W * picked.length;
     // 图片全部预渲染：翻页时目标图已在合成层里，不会「先滑到黑再出图」；视频仍只在当前页挂载
     const slides = picked.map((p, i) => (
       <View key={`${p}-${i}`} style={s.publishSlide}>
@@ -692,20 +692,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           {slides}
         </Animated.View>
       );
-    return (
-      <Sheet
-        title="创建新帖子"
-        onClose={onClose}
-        center
-        wide
-        modalAnim="none"
-        boxStyle={{ width: pubSheetW } as any}
-        onBack={backFromPublish}
-        right={
-          <Pressable onPress={publish} disabled={busy} hitSlop={8}>
-            {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>分享</Text>}
-          </Pressable>
-        }>
+    const publishLayer = (
         <View style={s.publishBody}>
           <View style={s.publishPreview}>
             {picked.length ? trackNode : null}
@@ -747,12 +734,11 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             </Animated.View>
           </View>
         </View>
-      </Sheet>
-    );
-  }
+  );
 
   // 已选图但尺寸未读到 → 转圈，避免先按 1:1 渲染出一个超大框（视频不走裁剪，直接进播放页）
-  if (preview && current?.kind === 'image' && !natural) {
+  // 发布页不受此拦截：发布页走常驻双面板，不能被 loading 的独立 Modal 顶掉
+  if (stage !== 'publish' && preview && current?.kind === 'image' && !natural) {
     return (
       <Sheet title="裁剪" onClose={onClose} center onBack={closeCrop}>
         <View style={s.cropLoading}>
@@ -807,17 +793,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   }
 
   // 已选图 → 裁剪页：深色画布 + 可拖动图片，左下按钮展开比例菜单
-  return (
-    <Sheet
-      title="裁剪"
-      onClose={onClose}
-      center
-      onBack={closeCrop}
-      right={
-        <Pressable onPress={applyCropAndNext} disabled={busy} hitSlop={8}>
-          {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>继续</Text>}
-        </Pressable>
-      }>
+  const cropLayer = (
       <View style={s.imagePanel}>
         <View
           style={s.cropCanvas}
@@ -944,6 +920,40 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             )}
           </View>
         </View>
+      </View>
+  );
+
+  /**
+   * 统一常驻 Modal：裁剪层与发布层同时挂载，仅用 display 切换——
+   * 消除 stage 切换时「卸载整棵子树 → 重新挂载 img/画布 → Modal 重排」造成的首次卡顿与收回闪烁。
+   * 发布层用 opacity 过渡淡入淡出，宽度动画由 pubX 驱动（已验证的对称展开）。
+   */
+  const publishing = stage === 'publish';
+  return (
+    <Sheet
+      title={publishing ? '创建新帖子' : '裁剪'}
+      onClose={onClose}
+      center
+      wide={publishing}
+      modalAnim="none"
+      boxStyle={{ width: pubSheetW } as any}
+      onBack={publishing ? backFromPublish : closeCrop}
+      right={publishing ? (
+        <Pressable onPress={publish} disabled={busy} hitSlop={8}>
+          {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>分享</Text>}
+        </Pressable>
+      ) : (
+        <Pressable onPress={applyCropAndNext} disabled={busy} hitSlop={8}>
+          {busy ? <ActivityIndicator color={colors.foreground} /> : <Text style={s.headAction}>继续</Text>}
+        </Pressable>
+      )}>
+      <View style={s.persistStack}>
+        {/* 裁剪层：未进发布页时常驻，进发布页后隐藏（不卸载） */}
+        <View style={[s.persistLayer, publishing && s.persistHidden]}>{cropLayer}</View>
+        {/* 发布层：选完图就挂载（display:none 时浏览器仍会解码 img），首次展开无需重建 */}
+        {photos.length > 0 ? (
+          <View style={[s.persistLayer, !publishing && s.persistHidden]}>{publishLayer}</View>
+        ) : null}
       </View>
     </Sheet>
   );
@@ -1186,6 +1196,10 @@ const s = StyleSheet.create({
   sheetNarrow: { width: 420, maxHeight: 560 },
   sheetWide: { width: 1060 },
   /* 发布栏：左侧大图固定 720（sheet 宽度动画时图片列恒定不重排）+ 右侧表单（内容 translateX 滑入） */
+  /* 发布/裁剪双面板常驻同一 Modal：切换只改 display，不卸载子树（避免闪 500ms） */
+  persistStack: { position: 'relative' },
+  persistLayer: { position: 'relative' },
+  persistHidden: { display: 'none' },
   publishBody: { flexDirection: 'row', height: 660 },
   publishPreview: { width: 720, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
   /* 横向轨道：所有图并排，翻页只改 translateX（合成层，不重排不解码）；宽度由内联样式按张数给。
