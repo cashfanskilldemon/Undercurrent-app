@@ -442,7 +442,15 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   useEffect(() => {
     if (stage !== 'publish') { pubLeaving.current = false; return; }
     pubX.setValue(-340);
-    Animated.timing(pubX, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    // 隔两帧再启动：让发布页 DOM 挂载 + 首帧布局/绘制先完成，
+    // 否则首次展开时「挂载子树 + 布局 + 动画 reflow」挤在同一帧必掉帧
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        Animated.timing(pubX, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+      });
+    });
+    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
   }, [stage, pubX]);
   /** 返回图片页：发布栏滑回图片边缘（收回），再切阶段 */
   const backFromPublish = () => {
@@ -461,6 +469,38 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   };
 
   /**
+   * 预热发布页图片到浏览器解码缓存：
+   * 首次进发布页时要同时挂载 9 张 <img> + 解码大图 + 跑展开动画，三件重活挤在
+   * 280ms 动画窗口里必掉帧；上传完先解码好，展开时只剩合成器动画。
+   */
+  const prefetchPublishedImages = async (paths: (string | undefined)[]) => {
+    const urls = paths
+      .filter((p): p is string => !!p && !isVideoPath(p))
+      .map((p) => (p.startsWith('http') ? p : `${API_BASE}${p}`));
+    if (!urls.length) return;
+    if (typeof window === 'undefined') {
+      await Promise.all(urls.map((u) => RNImage.prefetch(u).catch(() => {})));
+      return;
+    }
+    await Promise.all(urls.map((u) => new Promise<void>((resolve) => {
+      let done = false;
+      let timer = 0;
+      const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve(); } };
+      try {
+        const img = new window.Image();
+        img.onload = finish;
+        img.onerror = finish;
+        img.src = u;
+        // decode() 才算真正解码完（onload 只保证下载完）
+        if (typeof img.decode === 'function') img.decode().then(finish).catch(finish);
+        timer = window.setTimeout(finish, 2500); // 兜底：慢图不无限阻塞
+      } catch {
+        finish();
+      }
+    })));
+  };
+
+  /**
    * 上传所有未上传的媒体，然后释放内存：
    * 图片读进来是整张原图的 base64（20MB 文件 ≈ 27MB 字符串，9 张就 240MB+），
    * 上传完只留 1600 长边的降采样版做预览，发布页一律用 http path 显示。
@@ -475,6 +515,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         next[i] = { ...next[i], dataUrl: await downscaleDataUrl(next[i].dataUrl) };
       }
     }
+    // 进发布页前先解码：首次展开动画不再和图片解码抢主线程
+    await prefetchPublishedImages(next.map((p) => p.path));
     return next;
   };
 
