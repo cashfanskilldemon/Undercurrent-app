@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar } from '@/components/action-bar';
 import { Avatar } from '@/components/avatar';
 import { ErrorView } from '@/components/feedback';
+import { PostMedia } from '@/components/post-media';
 import { colors, icon, radius, space, type } from '@/constants/theme';
 import { formatCount, formatDuration, relativeTime } from '@/lib/format';
 import type { Reply, PostDetail } from '@/lib/types';
@@ -99,6 +100,8 @@ function PostBody({ post }: { post: PostDetail }) {
           ))}
         </View>
       ) : null}
+
+      <PostMedia post={post} />
 
       {track ? (
         <View style={styles.trackCard}>
