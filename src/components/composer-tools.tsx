@@ -957,11 +957,11 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         </Pressable>
       )}>
       <View style={s.persistStack}>
-        {/* 裁剪层：未进发布页时常驻，进发布页后隐藏（不卸载） */}
-        <View style={[s.persistLayer, s.persistFill, publishing && s.persistHidden]}>{cropLayer}</View>
-        {/* 发布层：选完图就挂载（visibility:hidden 时浏览器仍会解码 img），首次展开无需重建 */}
+        {/* 裁剪层：固定 730 宽，宽度动画期间尺寸恒定，画布不抽搐 */}
+        <View style={[s.persistLayer, s.persistCropLayer, publishing && s.persistHidden]}>{cropLayer}</View>
+        {/* 发布层：固定 1060 宽，选完图就挂载（opacity:0 时浏览器仍会解码 img），首次展开无需重建 */}
         {photos.length > 0 ? (
-          <View style={[s.persistLayer, s.persistFill, !publishing && s.persistHidden]}>{publishLayer}</View>
+          <View style={[s.persistLayer, s.persistPublishLayer, !publishing && s.persistHidden]}>{publishLayer}</View>
         ) : null}
       </View>
     </Sheet>
@@ -1205,10 +1205,13 @@ const s = StyleSheet.create({
   sheetNarrow: { width: 420, maxHeight: 560 },
   sheetWide: { width: 1060 },
   /* 发布栏：左侧大图固定 720（sheet 宽度动画时图片列恒定不重排）+ 右侧表单（内容 translateX 滑入） */
-  /* 发布/裁剪双面板常驻同一 Modal：两层绝对定位叠放、高度锁定，切换只改 visibility（不触发 layout、不丢合成层） */
-  persistStack: { position: 'relative', height: 680 },
-  persistLayer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
-  persistFill: { height: '100%' },
+  /* 发布/裁剪双面板常驻同一 Modal：两层绝对定位叠放、高度锁定，切换只改 opacity（不触发 layout、不丢合成层）。
+   *  关键：两层宽度各自固定，不随 Sheet 的 730→1060 宽度动画变化——否则裁剪画布 onLayout 每帧重算、图片抽搐。
+   *  裁剪层固定 730（=收起态 Sheet 宽，静止时铺满）；发布层固定 1060（展开态全宽），靠 Sheet overflow:hidden 裁切。 */
+  persistStack: { position: 'relative', height: 680, width: 1060 },
+  persistLayer: { position: 'absolute', left: 0, top: 0, bottom: 0 },
+  persistCropLayer: { width: 730 },
+  persistPublishLayer: { width: 1060 },
   /* 只改 opacity（GPU 合成，零重绘）+ pointerEvents 屏蔽交互；不用 display/visibility（会触发 layout/paint 造成闪烁） */
   persistHidden: { opacity: 0, pointerEvents: 'none' as any },
   publishBody: { flexDirection: 'row', height: 680 },
