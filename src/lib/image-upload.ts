@@ -141,6 +141,41 @@ export async function uploadMediaFile(path: string, file: File): Promise<PickRes
   }
 }
 
+/**
+ * 预览用降采样：把 data URL 缩到最长边 max 并转 JPEG。
+ * 上传一律用原始数据，这里只为把 JS 堆里常驻的大 base64 压下去
+ * （20MB 图读成 data URL 是 ~27MB 字符串，9 张就是 240MB+，滑动必卡）。
+ */
+export function downscaleDataUrl(dataUrl: string, max = 1600, quality = 0.85): Promise<string> {
+  if (Platform.OS !== 'web' || !dataUrl.startsWith('data:')) return Promise.resolve(dataUrl);
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      const k = Math.min(1, max / Math.max(w, h));
+      if (!w || !h || k >= 1) return resolve(dataUrl);
+      const cw = Math.max(1, Math.round(w * k));
+      const ch = Math.max(1, Math.round(h * k));
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(dataUrl);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.drawImage(img, 0, 0, cw, ch);
+      try {
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 /** 把单个 File 读成 data URL */
 function readFileAsDataUrl(file: File): Promise<{ dataUrl: string; fileName: string }> {
   return new Promise((resolve, reject) => {
@@ -202,42 +237,50 @@ export function cropImageDataUrl(
   return new Promise((resolve) => {
     const img = new window.Image();
     img.onload = () => {
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-      let sx: number;
-      let sy: number;
-      let sw: number;
-      let sh: number;
-      if (area) {
-        sx = Math.max(0, Math.round(area.sx));
-        sy = Math.max(0, Math.round(area.sy));
-        sw = Math.min(w - sx, Math.round(area.sw));
-        sh = Math.min(h - sy, Math.round(area.sh));
-      } else {
-        sw = w;
-        sh = h;
-        if (w / h > ratio!) {
-          sw = Math.round(h * ratio!); // 图太宽，左右各切一点
-        } else {
-          sh = Math.round(w / ratio!); // 图太高，上下各切一点
-        }
-        sx = Math.round((w - sw) / 2);
-        sy = Math.round((h - sh) / 2);
-      }
-      if (sw <= 0 || sh <= 0) return resolve(dataUrl);
-      const canvas = document.createElement('canvas');
-      canvas.width = sw;
-      canvas.height = sh;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return resolve(dataUrl);
-      // JPEG 不支持透明，先铺底色防止透明 PNG 变黑块
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, sw, sh);
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
       try {
-        // 照片用 PNG 无损导出体积会暴涨（噪点图 20MB+），改 JPEG 0.92
-        resolve(canvas.toDataURL('image/jpeg', 0.92));
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        let sx: number;
+        let sy: number;
+        let sw: number;
+        let sh: number;
+        if (area) {
+          sx = Math.max(0, Math.round(area.sx));
+          sy = Math.max(0, Math.round(area.sy));
+          sw = Math.min(w - sx, Math.round(area.sw));
+          sh = Math.min(h - sy, Math.round(area.sh));
+        } else {
+          sw = w;
+          sh = h;
+          if (w / h > ratio!) {
+            sw = Math.round(h * ratio!); // 图太宽，左右各切一点
+          } else {
+            sh = Math.round(w / ratio!); // 图太高，上下各切一点
+          }
+          sx = Math.round((w - sw) / 2);
+          sy = Math.round((h - sh) / 2);
+        }
+        // 只要有一个非有限值（canvas 未测量时 scale=0/Infinity 会算出 NaN），
+        // drawImage 会抛异常，Promise 永不 resolve → 「继续」永远转圈。必须挡住。
+        const ok = [sx, sy, sw, sh].every((n) => Number.isFinite(n)) && sw >= 1 && sh >= 1;
+        if (!ok) return resolve(dataUrl);
+        const canvas = document.createElement('canvas');
+        canvas.width = sw;
+        canvas.height = sh;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(dataUrl);
+        // JPEG 不支持透明，先铺底色防止透明 PNG 变黑块
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, sw, sh);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+        try {
+          // 照片用 PNG 无损导出体积会暴涨（噪点图 20MB+），改 JPEG 0.92
+          resolve(canvas.toDataURL('image/jpeg', 0.92));
+        } catch {
+          resolve(dataUrl);
+        }
       } catch {
+        // 任何绘制异常都退回原图，绝不能让调用方永久挂起
         resolve(dataUrl);
       }
     };

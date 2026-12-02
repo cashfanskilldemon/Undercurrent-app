@@ -5,7 +5,7 @@ import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanRespon
 import { Avatar } from '@/components/avatar';
 import { RegionPicker } from '@/components/region-picker';
 import { API_BASE, api } from '@/lib/api';
-import { pickAndUpload, pickMediaFiles, cropImageDataUrl, readImageMeta, uploadDataUrl, uploadMediaFile } from '@/lib/image-upload';
+import { pickAndUpload, pickMediaFiles, cropImageDataUrl, readImageMeta, downscaleDataUrl, uploadDataUrl, uploadMediaFile } from '@/lib/image-upload';
 import type { Paged, PostItem, Sticker, TrackBrief } from '@/lib/types';
 import { colors, radius } from '@/constants/theme';
 
@@ -415,6 +415,24 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     return res.path;
   };
 
+  /**
+   * 上传所有未上传的媒体，然后释放内存：
+   * 图片读进来是整张原图的 base64（20MB 文件 ≈ 27MB 字符串，9 张就 240MB+），
+   * 上传完只留 1600 长边的降采样版做预览，发布页一律用 http path 显示。
+   */
+  const uploadAll = async (base: Photo[], preset?: { idx: number; path: string }) => {
+    const next = base.map((p, i) => (preset && i === preset.idx ? { ...p, path: preset.path } : p));
+    for (let i = 0; i < next.length; i++) {
+      if (!next[i].path) next[i] = { ...next[i], path: await uploadOne(next[i]) };
+    }
+    for (let i = 0; i < next.length; i++) {
+      if (next[i].kind === 'image' && next[i].dataUrl.startsWith('data:')) {
+        next[i] = { ...next[i], dataUrl: await downscaleDataUrl(next[i].dataUrl) };
+      }
+    }
+    return next;
+  };
+
   /** 继续：图片裁当前图；视频不裁剪直接上传。处理完进发布页 */
   const applyCropAndNext = async () => {
     if (!preview || (current?.kind === 'image' && (!natural || busy))) return;
@@ -423,13 +441,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     try {
       if (current?.kind === 'video') {
         const path = await uploadOne(current);
-        const next = photos.map((p, i) => i === currentIdx ? { ...p, path } : p);
-        for (let i = 0; i < next.length; i++) {
-          if (next[i].path) continue;
-          next[i] = { ...next[i], path: await uploadOne(next[i]) };
-        }
+        const next = await uploadAll(photos, { idx: currentIdx, path });
         setPhotos(next);
-        setActiveIdx(0);
+        // 从当前正在看的那张接着进入发布页，不要跳回第一张
+        setActiveIdx(currentIdx);
         setStage('publish');
         return;
       }
@@ -445,14 +460,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         setError(res.error ?? '上传失败');
         return;
       }
-      const next = photos.map((p, i) => i === currentIdx ? { ...p, path: res.path! } : p);
-      // 其余还没上传的图按原样一并上传，保证发布页拿到全部图
-      for (let i = 0; i < next.length; i++) {
-        if (next[i].path) continue;
-        next[i] = { ...next[i], path: await uploadOne(next[i]) };
-      }
+      const next = await uploadAll(photos, { idx: currentIdx, path: res.path });
       setPhotos(next);
-      setActiveIdx(0);
+      // 从当前正在看的那张接着进入发布页，不要跳回第一张
+      setActiveIdx(currentIdx);
       setStage('publish');
     } catch (e) {
       setError(e instanceof Error ? e.message : '上传失败');
@@ -476,13 +487,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     if (busy) return;
     setBusy(true); setError('');
     try {
-      const next = [...photos];
-      for (let i = 0; i < next.length; i++) {
-        if (next[i].path) continue;
-        next[i] = { ...next[i], path: await uploadOne(next[i]) };
-      }
+      const next = await uploadAll(photos);
       setPhotos(next);
-      setActiveIdx(0);
+      setActiveIdx(currentIdx);
       setStage('publish');
     } catch (e) {
       setError(e instanceof Error ? e.message : '上传失败');
@@ -565,8 +572,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                 ]}>
                 {picked.map((p, i) => (
                   <View key={`${p}-${i}`} style={s.publishSlide}>
-                    {isVideoPath(p) ? (
-                      // 视频只在当前页挂载，避免 9 个 <video> 同时解码
+                    {/* 只渲染当前张与前后各一张：9 张原图同时解码会吃掉几百 MB 显存/内存 */}
+                    {Math.abs(i - activeIdx) > 1 ? null : isVideoPath(p) ? (
+                      // 视频只在当前页挂载，避免多个 <video> 同时解码
                       i === activeIdx ? (
                         <WebVideo
                           src={p.startsWith('http') ? p : `${API_BASE}${p}`}
