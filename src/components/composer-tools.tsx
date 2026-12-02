@@ -989,18 +989,18 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   /**
    * 统一常驻 Modal：裁剪层与发布层同时挂载，只切 opacity——消除切换时的子树重建。
-   * Web 展开：容器固定 1060 宽（左缘 translateX(165) 钉在裁剪页位置，图片列不动），
-   *           clip-path 从 inset(0 340 0 0) 过渡到 inset(0) 露出右栏，配合发布栏 translateX 滑入——
-   *           全程 clip-path + transform 合成器插值，零 layout / 零 JS 逐帧。
+   * Web 展开：容器固定 1060 宽，收起态 translateX(165) 让它视觉上等于 730 居中，
+   *   展开时 translateX→0（整体左移 165 回到 1060 居中 = 图片列往左滑）+ clip-path inset(0 340 0 0)→inset(0) 揭示右栏，
+   *   发布栏同时 translateX(340→0) 滑入——对称展开、整体居中，全程 transform/clip-path 合成器插值，零 layout / 零 JS 逐帧。
    */
   const publishing = stage === 'publish';
   const webBox = Platform.OS === 'web' ? {
     width: 1060,
-    // 左缘钉死：1060 居中时左缘比 730 居中左移 165，补回来让图片列与裁剪页重合
-    transform: 'translateX(165px)',
+    // 收起 +165（=730 居中），展开 0（=1060 居中）：整体左移 165，图片列随左缘往左滑
+    transform: `translateX(${pubOpen ? 0 : 165}px)`,
     clipPath: pubOpen ? 'inset(0 0 0 0)' : 'inset(0 340px 0 0)',
-    transition: `clip-path ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-    willChange: 'clip-path',
+    transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), clip-path ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+    willChange: 'transform, clip-path',
   } : undefined;
   return (
     <Sheet
