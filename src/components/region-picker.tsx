@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   search: { flex: 1, fontSize: 14.5, color: colors.foreground },
-  list: { maxHeight: 230, marginTop: 10 },
+  list: { maxHeight: 280, marginTop: 10 },
   row: {
     minHeight: 42,
     paddingHorizontal: 14,

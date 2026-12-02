@@ -1494,7 +1494,11 @@ export function PlacePicker({ value, onChange, onClose }: SheetProps & {
   };
 
   return (
-    <Sheet title="添加地点" onClose={onClose}>
+    <Sheet
+      title="添加地点"
+      onClose={onClose}
+      center
+      right={<Pressable onPress={onClose} hitSlop={8}><Text style={s.headAction}>完成</Text></Pressable>}>
       <View style={s.tabs}>
         <Pressable onPress={() => setMode('region')} style={[s.tab, mode === 'region' && s.tabOn]}>
           <Text style={[s.tabText, mode === 'region' && s.tabTextOn]}>选择城市</Text>
@@ -1503,7 +1507,7 @@ export function PlacePicker({ value, onChange, onClose }: SheetProps & {
           <Text style={[s.tabText, mode === 'gps' && s.tabTextOn]}>精确定位</Text>
         </Pressable>
       </View>
-      <ScrollView style={s.body}>
+      <ScrollView style={[s.body, { height: 440, maxHeight: 440 }]}>
         {mode === 'region' ? (
           <RegionPicker value={value} onChange={onChange} />
         ) : (
@@ -1516,10 +1520,6 @@ export function PlacePicker({ value, onChange, onClose }: SheetProps & {
           </>
         )}
       </ScrollView>
-      <View style={s.footer}>
-        <View />
-        <Pressable onPress={onClose} style={s.smallBtn}><Text style={s.smallBtnText}>完成</Text></Pressable>
-      </View>
     </Sheet>
   );
 }
@@ -1537,7 +1537,8 @@ function UserPickerSheet({ title, value, onChange, onClose }: SheetProps & {
   useEffect(() => {
     let alive = true;
     const timer = setTimeout(() => {
-      api.get<UserProfile[]>('/api/users/suggested', { q, limit: 24 })
+      // 合作者 / 不可见名单：最近聊天优先，其次我关注的人，再按粉丝数
+      api.get<UserProfile[]>('/api/users/collaborators', { q, limit: 24 })
         .then((r) => { if (alive) setList(Array.isArray(r) ? r : []); })
         .catch(() => { if (alive) setList([]); });
     }, 200);
