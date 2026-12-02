@@ -293,13 +293,15 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setOffset({ x: fX - (dispW - fW) / 2, y: fY - (dispH - fH) / 2 });
   }, [natural, frameRatio, fW, fH, fX, fY, dispW, dispH, zoom]);
 
-  /** 图片 200ms 渐显（INS 同款）：每次换图重新播 */
+  /** 图片 200ms 渐显（INS 同款）：只在换图时播。
+   *  不能跟 dataUrl 走——上传后 dataUrl 会换成降采样版，点「继续」时会重新淡入一次，
+   *  与展开动画叠加，表现为"图片区闪一下"。key 只在真正换图时变。 */
   const fade = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!preview) return;
     fade.setValue(0);
     Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
-  }, [preview, fade]);
+  }, [current?.key, fade]);
 
   /** 切比例：只改比例，位置由上面的 effect 重置 */
   const pickRatio = (r: number | null) => {
@@ -474,9 +476,13 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     pubLeaving.current = false;
     setActiveIdx(idx);
     if (Platform.OS === 'web') {
-      // 先设打开态，让 clip-path/translateX 从收起位置过渡到展开位置（合成器插值）
-      setPubOpen(true);
-      setStage('publish');
+      /* 等两帧再切层：setPhotos 刚写入 path，发布层图片这一帧才首次挂载。
+         先让它在隐藏态画一帧（纹理就绪），再同时展开容器 + 切换可见层，
+         否则首帧图片还没栅格化，展开瞬间图片区会空一下。 */
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        setPubOpen(true);
+        setStage('publish');
+      }));
     } else {
       pubX.setValue(-340);
       setStage('publish');
@@ -1006,15 +1012,16 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   /**
    * 统一常驻 Modal：裁剪层与发布层同时挂载，只切 opacity——消除切换时的子树重建。
-   * Web 展开：容器固定 1060 宽，收起态 translateX(165) 让它视觉上等于 730 居中，
+   * Web 展开：容器固定 1060 宽，收起态 translateX(170) 让它视觉上等于 720 居中，
    *   展开时 translateX→0（整体左移 165 回到 1060 居中 = 图片列往左滑）+ clip-path inset(0 340 0 0)→inset(0) 揭示右栏，
    *   发布栏同时 translateX(340→0) 滑入——对称展开、整体居中，全程 transform/clip-path 合成器插值，零 layout / 零 JS 逐帧。
    */
   const publishing = stage === 'publish';
   const webBox = Platform.OS === 'web' ? {
     width: 1060,
-    // 收起 +165（=730 居中），展开 0（=1060 居中）：整体左移 165，图片列随左缘往左滑
-    transform: `translateX(${pubOpen ? 0 : 165}px)`,
+    // 收起 +170（=720 居中），展开 0（=1060 居中）：整体左移 170，图片列随左缘往左滑。
+    // 可视区固定 720 = 发布层图片列宽度，两层图片覆盖同一区域，切层时不跳位。
+    transform: `translateX(${pubOpen ? 0 : 170}px)`,
     clipPath: pubOpen ? 'inset(0 0 0 0)' : 'inset(0 340px 0 0)',
     transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), clip-path ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
     willChange: 'transform, clip-path',
@@ -1055,7 +1062,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       onBack={publishing ? backFromPublish : closeCrop}
       right={rightNode}>
       <View style={s.persistStack}>
-        {/* 裁剪层：固定 730 宽，宽度动画期间尺寸恒定，画布不抽搐 */}
+        {/* 裁剪层：固定 720 宽（与发布层图片列一致），切层时图片不跳位 */}
         <View style={[s.persistLayer, s.persistCropLayer, publishing && s.persistHidden]}>{cropLayer}</View>
         {/* 发布层：固定 1060 宽，选完图就挂载（opacity:0 时浏览器仍会解码 img），首次展开无需重建 */}
         {photos.length > 0 ? (
@@ -1304,14 +1311,17 @@ const s = StyleSheet.create({
   sheetWide: { width: 1060 },
   /* 发布栏：左侧大图固定 720（sheet 宽度动画时图片列恒定不重排）+ 右侧表单（内容 translateX 滑入） */
   /* 发布/裁剪双面板常驻同一 Modal：两层绝对定位叠放、高度锁定，切换只改 opacity（不触发 layout、不丢合成层）。
-   *  关键：两层宽度各自固定，不随 Sheet 的 730→1060 宽度动画变化——否则裁剪画布 onLayout 每帧重算、图片抽搐。
-   *  裁剪层固定 730（=收起态 Sheet 宽，静止时铺满）；发布层固定 1060（展开态全宽），靠 Sheet overflow:hidden 裁切。 */
+   *  关键：两层宽度各自固定，不随 Sheet 的宽度动画变化——否则裁剪画布 onLayout 每帧重算、图片抽搐。
+   *  裁剪层固定 720（=收起态可视宽=发布层图片列宽，两层图片覆盖同一矩形）；发布层固定 1060（展开态全宽）。 */
   persistStack: { position: 'relative', height: 680, width: 1060 },
   persistLayer: { position: 'absolute', left: 0, top: 0, bottom: 0 },
-  persistCropLayer: { width: 730 },
+  /* 裁剪层与发布层图片列同宽 720：切层时图片尺寸/裁切位置完全一致，不会跳一下 */
+  persistCropLayer: { width: 720 },
   persistPublishLayer: { width: 1060 },
-  /* 只改 opacity（GPU 合成，零重绘）+ pointerEvents 屏蔽交互；不用 display/visibility（会触发 layout/paint 造成闪烁） */
-  persistHidden: { opacity: 0, pointerEvents: 'none' as any },
+  /* 隐藏层用 0.001 而不是 0：opacity:0 会被浏览器跳过绘制，切到可见那一帧才首次栅格化图片
+     （表现为展开瞬间图片区白/黑一下）；0.001 肉眼不可见但保持绘制，纹理始终就绪。
+     只改 opacity（GPU 合成）+ pointerEvents 屏蔽交互，不用 display/visibility（触发 layout/paint）。 */
+  persistHidden: { opacity: 0.001, pointerEvents: 'none' as any },
   publishBody: { flexDirection: 'row', height: 680 },
   publishPreview: { width: 720, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
   /* 横向轨道：所有图并排，翻页只改 translateX（合成层，不重排不解码）；宽度由内联样式按张数给。
