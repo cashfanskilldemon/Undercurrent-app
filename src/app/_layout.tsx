@@ -3,7 +3,7 @@ import '@/global.css';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ComposerDialog } from '@/components/composer-dialog';
@@ -41,6 +41,59 @@ export default function RootLayout() {
       setUserId(null);
     });
     return () => setUnauthorizedHandler(null);
+  }, []);
+
+  /**
+   * Web：中列是独立滚动容器（RNW 的列表内部 div），滚轮落在左右两侧空白处时页面不会动。
+   * 这里把「不在中列、也不在可滚动区域/弹层里」的滚轮事件转发给中列最大的滚动容器。
+   */
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    let cache: { el: HTMLElement | null; at: number } = { el: null, at: 0 };
+    const isScroller = (n: HTMLElement) => {
+      const s = getComputedStyle(n);
+      return (
+        (s.overflowY === 'auto' || s.overflowY === 'scroll') && n.scrollHeight > n.clientHeight + 2
+      );
+    };
+    const insideScroller = (el: Element | null) => {
+      let n = el as HTMLElement | null;
+      while (n && n !== document.body) {
+        if (isScroller(n)) return true;
+        n = n.parentElement;
+      }
+      return false;
+    };
+    /** 中列里面积最大的可滚动元素，就是当前页面的主列表 */
+    const pickScroller = () => {
+      if (cache.el && document.contains(cache.el) && Date.now() - cache.at < 800) return cache.el;
+      const center = document.getElementById('uc-center');
+      if (!center) return null;
+      let best: HTMLElement | null = null;
+      let area = 0;
+      for (const n of Array.from(center.querySelectorAll('div')) as HTMLElement[]) {
+        if (!isScroller(n)) continue;
+        const a = n.clientWidth * n.clientHeight;
+        if (a > area) { best = n; area = a; }
+      }
+      cache = { el: best, at: Date.now() };
+      return best;
+    };
+    const onWheel = (e: WheelEvent) => {
+      const t = e.target as Element | null;
+      if (!t) return;
+      const center = document.getElementById('uc-center');
+      if (center && center.contains(t)) return;      // 中列内部交给浏览器
+      if (t.closest('[role="dialog"]')) return;      // 弹层内部
+      if (insideScroller(t)) return;                 // 侧栏/菜单自己的滚动区
+      const scroller = pickScroller();
+      if (!scroller) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += e.deltaY;
+      if (scroller.scrollTop !== before) e.preventDefault();
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
   }, []);
 
   // 只在 Web 宽屏生效：≥768 左导航，≥1120 右栏；App 恒为单列
@@ -93,7 +146,7 @@ export default function RootLayout() {
               !bare && centerOffset > 0 && { paddingLeft: centerOffset },
               !bare && centerOffset < 0 && { paddingRight: -centerOffset },
             ]}>
-            <View style={[styles.center, wide && !bare && { maxWidth: centerMax }]}>
+            <View nativeID="uc-center" style={[styles.center, wide && !bare && { maxWidth: centerMax }]}>
               <Stack
                 key={userId ?? 'guest'}
                 screenOptions={{
