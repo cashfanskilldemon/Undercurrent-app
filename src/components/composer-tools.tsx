@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Crop, EyeOff, Globe, Image as ImageIcon, Lock, MapPin, Music2, Play, Plus, Search, Smile, Upload, UserPlus, X, ZoomIn } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, ChevronUp, Crop, Image as ImageIcon, MapPin, Music2, Play, Plus, Search, Smile, Upload, UserPlus, X, ZoomIn } from 'lucide-react-native';
 import { createElement, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -23,11 +23,10 @@ export type PublishExtras = {
   aiLabel?: boolean;
   scheduledAt?: string;
   visibility?: 'public' | 'private' | 'blocked';
-  shareThreads?: boolean;
   hideCounts?: boolean;
   commentsDisabled?: boolean;
-  autoThreads?: boolean;
-  altText?: string;
+  /** 不可见名单（这些用户看不到这篇帖子） */
+  hiddenFrom?: number[];
 };
 
 /** 路径是否视频（上传后按前缀判断，发布流与帖子卡共用） */
@@ -128,13 +127,6 @@ function PubSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
 
 /** 常用表情（发布栏配文用） */
 const PUB_EMOJIS = ['😀', '😁', '😂', '🤣', '😊', '😍', '🥰', '😎', '🤩', '😭', '😡', '🥺', '🤔', '🙃', '😴', '🤯', '🥳', '😇', '🫠', '😮‍💨', '👍', '✌️', '🤞', '👏', '🙏', '💪', '🔥', '✨', '💥', '🎧', '🎵', '🎸', '🌙', '⚡', '🖤', '💀', '👀', '🫶', '🧠', '🛸'];
-
-/** 可见范围选项（分享到 Threads 用） */
-const VIS_OPTIONS = [
-  { key: 'public', label: '公开', desc: '所有人可见' },
-  { key: 'private', label: '私密', desc: '仅自己可见' },
-  { key: 'blocked', label: '屏蔽', desc: '不在发现页展示，仅关注者可看' },
-] as const;
 
 /** 缩放滑动条（INS 同款胶囊）：1~3 倍。Web 走原生 pointer 事件，拖动用 rAF 合帧保跟手；原生端 PanResponder 兜底 */
 function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
@@ -261,16 +253,13 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const [aiLabel, setAiLabel] = useState(false);
   const [scheduleOn, setScheduleOn] = useState(false);
   const [scheduledAt, setScheduledAt] = useState('');
-  const [shareThreads, setShareThreads] = useState(true);
-  const [visibility, setVisibility] = useState<'public' | 'private' | 'blocked'>('public');
-  const [visOpen, setVisOpen] = useState(false);
+  const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [showShare, setShowShare] = useState(true);
-  const [showA11y, setShowA11y] = useState(false);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const [hiddenFrom, setHiddenFrom] = useState<{ id: number; name: string; hue: number; avatar?: string | null }[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [hideCounts, setHideCounts] = useState(false);
   const [commentsOff, setCommentsOff] = useState(false);
-  const [autoThreads, setAutoThreads] = useState(false);
-  const [altText, setAltText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   /** 由 photos 派生：当前编辑图与已上传路径列表 */
@@ -719,11 +708,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       aiLabel,
       scheduledAt: scheduleOn ? scheduledAt : undefined,
       visibility,
-      shareThreads,
       hideCounts,
       commentsDisabled: commentsOff,
-      autoThreads,
-      altText: altText.trim() || undefined,
+      hiddenFrom: hiddenFrom.map((c) => c.id),
     });
   };
 
@@ -834,7 +821,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       const p = (n: number) => String(n).padStart(2, '0');
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
     };
-    const visLabel = VIS_OPTIONS.find((o) => o.key === visibility)?.label ?? '公开';
     /** 发布栏内容：配文区 + 设置项。Web 由外层 div 滚动，原生由 ScrollView 滚动 */
     const panelContent = (
       <View style={[s.pubPanelInner, Platform.OS === 'web' && ({ userSelect: 'none' } as any)]}>
@@ -924,37 +910,29 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           </View>
 
           <Pressable onPress={() => setShowShare((v) => !v)} style={s.pubSectionHead}>
-            <Text style={s.pubSectionTitle}>分享到</Text>
+            <Text style={s.pubSectionTitle}>修改可见范围</Text>
             {showShare
               ? <ChevronUp size={16} color={colors.mutedForeground} strokeWidth={2} />
               : <ChevronDown size={16} color={colors.mutedForeground} strokeWidth={2} />}
           </Pressable>
           {showShare ? (
-            <Pressable onPress={() => setVisOpen(true)} style={s.shareBox}>
-              <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={26} />
-              <View style={s.shareMetaBox}>
-                <Text style={s.shareName} numberOfLines={1}>{profile?.name ?? ''}</Text>
-                <Text style={s.shareMeta}>Threads · {visLabel}</Text>
+            <View>
+              <View style={s.pubRow}>
+                <Text style={s.pubRowStrong}>公开</Text>
+                <PubSwitch on={visibility === 'public'} onChange={() => setVisibility('public')} />
               </View>
-              <PubSwitch on={shareThreads} onChange={(v) => setShareThreads(v)} />
-            </Pressable>
-          ) : null}
-
-          <Pressable onPress={() => setShowA11y((v) => !v)} style={s.pubSectionHead}>
-            <Text style={s.pubSectionTitle}>辅助功能</Text>
-            {showA11y
-              ? <ChevronUp size={16} color={colors.mutedForeground} strokeWidth={2} />
-              : <ChevronDown size={16} color={colors.mutedForeground} strokeWidth={2} />}
-          </Pressable>
-          {showA11y ? (
-            <TextInput
-              multiline
-              value={altText}
-              onChangeText={setAltText}
-              placeholder="添加替代文本，描述照片内容"
-              placeholderTextColor={colors.mutedForeground}
-              style={s.altInput}
-            />
+              <View style={s.pubRow}>
+                <Text style={s.pubRowStrong}>私密</Text>
+                <PubSwitch on={visibility === 'private'} onChange={() => setVisibility('private')} />
+              </View>
+              <Pressable onPress={() => setHiddenOpen(true)} style={s.pubRow}>
+                <Text style={s.pubRowStrong}>不可见</Text>
+                <View style={s.visMenuRight}>
+                  {hiddenFrom.length ? <Text style={s.visCount}>{hiddenFrom.length} 人</Text> : null}
+                  <ChevronRight size={16} color={colors.mutedForeground} strokeWidth={2} />
+                </View>
+              </Pressable>
+            </View>
           ) : null}
 
           <Pressable onPress={() => setShowAdvanced((v) => !v)} style={s.pubSectionHead}>
@@ -980,13 +958,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                   <PubSwitch on={commentsOff} onChange={(v) => setCommentsOff(v)} />
                 </View>
                 <Text style={s.pubHint}>你可以稍后点击帖子顶部的 ⋯ 菜单来更改这项设置。</Text>
-              </View>
-              <View style={s.pubBlock}>
-                <View style={s.pubRow}>
-                  <Text style={s.pubRowStrong}>自动分享到 Threads</Text>
-                  <PubSwitch on={autoThreads} onChange={(v) => setAutoThreads(v)} />
-                </View>
-                <Text style={s.pubHint}>始终把帖子分享到 Threads。你可以在 Threads 设置中更改分享对象。 <Text style={s.pubLink}>详细了解</Text></Text>
               </View>
             </>
           ) : null}
@@ -1298,7 +1269,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         ) : null}
       </View>
       </Sheet>
-      {/* 发布栏二级弹层：地点 / 合作者 / 可见范围 */}
+      {/* 发布栏二级弹层：地点 / 合作者 / 不可见名单 */}
       {placeOpen ? (
         <PlacePicker
           value={place}
@@ -1307,14 +1278,20 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         />
       ) : null}
       {collabOpen ? (
-        <CollaboratorSheet
+        <UserPickerSheet
+          title="添加合作者"
           value={collaborators}
           onChange={(v) => { setCollaborators(v); setCollabOpen(false); }}
           onClose={() => setCollabOpen(false)}
         />
       ) : null}
-      {visOpen ? (
-        <VisibilitySheet value={visibility} onChange={(v) => setVisibility(v)} onClose={() => setVisOpen(false)} />
+      {hiddenOpen ? (
+        <UserPickerSheet
+          title="选择不可见的人"
+          value={hiddenFrom}
+          onChange={(v) => { setHiddenFrom(v); setHiddenOpen(false); }}
+          onClose={() => setHiddenOpen(false)}
+        />
       ) : null}
     </>
   );
@@ -1547,35 +1524,9 @@ export function PlacePicker({ value, onChange, onClose }: SheetProps & {
   );
 }
 
-/** 可见范围选择：公开 / 私密 / 屏蔽 */
-function VisibilitySheet({ value, onChange, onClose }: SheetProps & {
-  value: 'public' | 'private' | 'blocked';
-  onChange: (v: 'public' | 'private' | 'blocked') => void;
-}) {
-  return (
-    <Sheet title="谁可以看到这篇帖子" onClose={onClose} center narrow>
-      <View style={s.visList}>
-        {VIS_OPTIONS.map((o) => {
-          const on = value === o.key;
-          const Icon = o.key === 'public' ? Globe : o.key === 'private' ? Lock : EyeOff;
-          return (
-            <Pressable key={o.key} onPress={() => { onChange(o.key); onClose(); }} style={s.visRow}>
-              <View style={s.visIcon}><Icon size={18} color={colors.foreground} strokeWidth={1.9} /></View>
-              <View style={s.visTextBox}>
-                <Text style={s.visLabel}>{o.label}</Text>
-                <Text style={s.visDesc}>{o.desc}</Text>
-              </View>
-              {on ? <Check size={18} color={colors.foreground} strokeWidth={2.4} /> : null}
-            </Pressable>
-          );
-        })}
-      </View>
-    </Sheet>
-  );
-}
-
-/** 合作者选择：搜索用户 + 多选，点「完成」一次性回写 */
-function CollaboratorSheet({ value, onChange, onClose }: SheetProps & {
+/** 用户多选弹层：合作者 / 不可见名单共用，搜索 + 多选，点「完成」一次性回写 */
+function UserPickerSheet({ title, value, onChange, onClose }: SheetProps & {
+  title: string;
   value: { id: number; name: string; hue: number; avatar?: string | null }[];
   onChange: (v: { id: number; name: string; hue: number; avatar?: string | null }[]) => void;
 }) {
@@ -1603,7 +1554,7 @@ function CollaboratorSheet({ value, onChange, onClose }: SheetProps & {
 
   return (
     <Sheet
-      title="添加合作者"
+      title={title}
       onClose={onClose}
       center
       narrow
@@ -1701,25 +1652,12 @@ const s = StyleSheet.create({
   pubSectionTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
   pubSchedule: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2 },
   pubScheduleInput: { color: colors.foreground, fontSize: 13, textAlign: 'right', minWidth: 150, outlineStyle: 'none' as any },
-  shareBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 14 },
-  shareMetaBox: { flex: 1, gap: 1 },
-  shareName: { color: colors.foreground, fontSize: 13.5, fontWeight: '600' },
-  shareMeta: { color: colors.mutedForeground, fontSize: 12.5 },
-  altInput: {
-    minHeight: 64, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12,
-    backgroundColor: colors.input, color: colors.foreground, fontSize: 13,
-    textAlignVertical: 'top', outlineStyle: 'none' as any,
-  },
+  visMenuRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  visCount: { color: colors.mutedForeground, fontSize: 12.5 },
   pubSwTrack: { width: 40, height: 23, borderRadius: 12, backgroundColor: colors.switchTrack, justifyContent: 'center', padding: 2 },
   pubSwTrackOn: { backgroundColor: colors.foreground },
   pubSwThumb: { width: 19, height: 19, borderRadius: 10, backgroundColor: '#dedcd2' },
   pubSwThumbOn: { alignSelf: 'flex-end', backgroundColor: '#101010' },
-  visList: { paddingVertical: 6 },
-  visRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
-  visIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-  visTextBox: { flex: 1, gap: 2 },
-  visLabel: { color: colors.foreground, fontSize: 14, fontWeight: '600' },
-  visDesc: { color: colors.mutedForeground, fontSize: 12 },
   collabSearch: {
     flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 12, marginBottom: 6,
     height: 38, borderRadius: 10, backgroundColor: colors.input, paddingHorizontal: 12,

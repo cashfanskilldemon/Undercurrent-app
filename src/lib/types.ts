@@ -265,6 +265,8 @@ export interface CreatePostPayload {
   visibility?: 'public' | 'private' | 'blocked';
   /** 合作者用户 id */
   collaborators?: number[];
+  /** 不可见名单：这些用户看不到这篇帖子 */
+  hiddenFrom?: number[];
   aiLabel?: boolean;
   /** 定时发布时间（ISO 或 yyyy-MM-ddTHH:mm） */
   scheduledAt?: string;

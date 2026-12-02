@@ -144,13 +144,11 @@ export function ComposerDialog() {
         poll: poll ?? undefined,
         visibility: extra?.visibility,
         collaborators: extra?.collaborators?.length ? extra.collaborators : undefined,
+        hiddenFrom: extra?.hiddenFrom?.length ? extra.hiddenFrom : undefined,
         aiLabel: extra?.aiLabel,
         scheduledAt: extra?.scheduledAt,
         hideCounts: extra?.hideCounts,
         commentsDisabled: extra?.commentsDisabled,
-        shareThreads: extra?.shareThreads,
-        autoThreads: extra?.autoThreads,
-        altText: extra?.altText,
       };
       await api.post('/api/posts', payload);
       bumpRefresh();
