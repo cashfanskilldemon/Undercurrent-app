@@ -362,32 +362,77 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   clampOffsetRef.current = clampOffset;
 
-  /** 发布页翻图：横向轨道一次性排好所有图，翻页只做 translateX（GPU 合成），
-   *  不再换 <Image> 的 source —— 那样每次都要重新解码 1400px 大图，滑动会卡 */
+  /** 发布页翻图轨道：Web 走浏览器 CSS transition（合成器插值，JS 零逐帧），原生走 Animated。
+   *  RN Web 的 Animated 没有 native driver，实为 JS 逐帧 setState，每帧都要 reconcile
+   *  整棵发布页子树（图片 + 表单），16ms 内跑不完就掉帧 —— 这是「不丝滑」的根因。 */
   const PUB_SLIDE_W = 720;
   const pubTrack = useRef(new Animated.Value(0)).current;
   const pubTracked = useRef(false);
+  const trackEl = useRef<any>(null);
+  const [trackAnim, setTrackAnim] = useState(false);
+  const drag = useRef<{ startX: number; base: number } | null>(null);
+
   /** 翻到第 i 张 */
   const gotoIdx = (i: number) => {
     if (i === activeIdx) return;
     setActiveIdx(i);
   };
+
+  /** 原生端翻页动画（Web 由 CSS transition 接管） */
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     if (stage !== 'publish') { pubTracked.current = false; return; }
     const target = -activeIdx * PUB_SLIDE_W;
     if (!pubTracked.current) {
-      // 刚进发布页：直接定位，不做动画
       pubTracked.current = true;
       pubTrack.setValue(target);
       return;
     }
-    Animated.timing(pubTrack, {
-      toValue: target,
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    Animated.timing(pubTrack, { toValue: target, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [activeIdx, stage, pubTrack]);
+
+  /** Web：进发布页隔两帧再启用过渡，避免首帧从 0 滑到当前张 */
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    if (stage !== 'publish') { setTrackAnim(false); return; }
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => setTrackAnim(true)); });
+    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
+  }, [stage]);
+
+  /** Web 拖拽跟手：pointer 为主（覆盖鼠标/触摸/笔），mouse 兜底；
+   *  拖动时直接写 DOM transform（零 React render），松手按阈值吸附 */
+  const onTrackDown = (e: any) => {
+    if (picked.length < 2 || drag.current || !trackEl.current) return;
+    drag.current = { startX: e.clientX, base: -activeIdx * PUB_SLIDE_W };
+    trackEl.current.style.transition = 'none';
+    trackEl.current.style.cursor = 'grabbing';
+    if (e.pointerId != null) trackEl.current.setPointerCapture?.(e.pointerId);
+  };
+  const onTrackMove = (e: any) => {
+    const d = drag.current;
+    if (!d || !trackEl.current) return;
+    const min = -(picked.length - 1) * PUB_SLIDE_W;
+    let x = d.base + (e.clientX - d.startX);
+    if (x > 0) x *= 0.35;                       // 首尾阻尼
+    else if (x < min) x = min + (x - min) * 0.35;
+    trackEl.current.style.transform = `translate3d(${x}px, 0, 0)`;
+  };
+  const onTrackUp = (e: any) => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    const el = trackEl.current;
+    if (!el) return;
+    const dx = e.clientX - d.startX;
+    const TH = PUB_SLIDE_W * 0.18;
+    const next = dx < -TH ? Math.min(picked.length - 1, activeIdx + 1)
+      : dx > TH ? Math.max(0, activeIdx - 1) : activeIdx;
+    el.style.transition = 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)';
+    el.style.cursor = picked.length > 1 ? 'grab' : 'default';
+    if (next !== activeIdx) setActiveIdx(next);
+    else el.style.transform = `translate3d(${-activeIdx * PUB_SLIDE_W}px, 0, 0)`;
+  };
 
   /** 发布页展开：宽度 730→1060 由居中布局均摊到两侧——图片列随左缘左移、
    *  发布栏随右缘右移滑出，最终整体居中（INS 同款）；返回时反向收回 */
@@ -546,8 +591,65 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       } as any
     : {});
 
-  // 发布阶段：左侧大图预览 + 右侧发布栏（200ms 淡入，INS 同款）
+  // 发布阶段：左侧大图预览 + 右侧发布栏（INS 同款）
   if (stage === 'publish') {
+    const trackWidth = PUB_SLIDE_W * picked.length;
+    // 图片全部预渲染：翻页时目标图已在合成层里，不会「先滑到黑再出图」；视频仍只在当前页挂载
+    const slides = picked.map((p, i) => (
+      <View key={`${p}-${i}`} style={s.publishSlide}>
+        {isVideoPath(p) ? (
+          i === activeIdx ? (
+            <WebVideo
+              src={p.startsWith('http') ? p : `${API_BASE}${p}`}
+              controls
+              playsInline
+              preload="metadata"
+              style={s.publishImage as any}
+            />
+          ) : null
+        ) : (
+          <RNImage
+            source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }}
+            style={s.publishImage}
+            resizeMode="cover"
+          />
+        )}
+      </View>
+    ));
+    // Web：纯 CSS transition，浏览器合成器插值，JS 不参与逐帧；原生：Animated + native driver
+    const trackNode = Platform.OS === 'web'
+      ? createElement('div', {
+          ref: trackEl,
+          key: 'track',
+          onPointerDown: onTrackDown,
+          onMouseDown: onTrackDown,
+          onPointerMove: onTrackMove,
+          onMouseMove: onTrackMove,
+          onPointerUp: onTrackUp,
+          onMouseUp: onTrackUp,
+          onMouseLeave: onTrackUp,
+          onPointerCancel: onTrackUp,
+          onDragStart: (e: any) => e.preventDefault(),
+          style: {
+            display: 'flex',
+            flexDirection: 'row',
+            alignSelf: 'flex-start',
+            height: '100%',
+            width: trackWidth,
+            transform: `translate3d(${-activeIdx * PUB_SLIDE_W}px, 0, 0)`,
+            transition: trackAnim ? 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+            willChange: 'transform',
+            backfaceVisibility: 'hidden',
+            touchAction: 'pan-y',
+            userSelect: 'none',
+            cursor: picked.length > 1 ? 'grab' : 'default',
+          },
+        }, slides)
+      : (
+        <Animated.View style={[s.publishTrack, { width: trackWidth, transform: [{ translateX: pubTrack }] }]}>
+          {slides}
+        </Animated.View>
+      );
     return (
       <Sheet
         title="创建新帖子"
@@ -564,37 +666,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         }>
         <View style={s.publishBody}>
           <View style={s.publishPreview}>
-            {picked.length ? (
-              <Animated.View
-                style={[
-                  s.publishTrack,
-                  { width: PUB_SLIDE_W * picked.length, transform: [{ translateX: pubTrack }] },
-                ]}>
-                {picked.map((p, i) => (
-                  <View key={`${p}-${i}`} style={s.publishSlide}>
-                    {/* 只渲染当前张与前后各一张：9 张原图同时解码会吃掉几百 MB 显存/内存 */}
-                    {Math.abs(i - activeIdx) > 1 ? null : isVideoPath(p) ? (
-                      // 视频只在当前页挂载，避免多个 <video> 同时解码
-                      i === activeIdx ? (
-                        <WebVideo
-                          src={p.startsWith('http') ? p : `${API_BASE}${p}`}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          style={s.publishImage as any}
-                        />
-                      ) : null
-                    ) : (
-                      <RNImage
-                        source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }}
-                        style={s.publishImage}
-                        resizeMode="cover"
-                      />
-                    )}
-                  </View>
-                ))}
-              </Animated.View>
-            ) : null}
+            {picked.length ? trackNode : null}
             {picked.length > 1 ? (
               <View style={s.publishPager}>
                 <Pressable
