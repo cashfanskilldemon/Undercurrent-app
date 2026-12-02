@@ -32,7 +32,7 @@ const RATIOS: { label: string; value: number | null }[] = [
 
 /** 通用弹壳：默认底部抽屉；center=true 时居中大面板（图片上传用）。
  *  boxStyle：面板容器的动画样式（发布页从右滑入用）；modalAnim：Modal 自带动画，默认 fade */
-function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right, boxStyle, modalAnim = 'fade' }: SheetProps & {
+function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right, boxStyle, webBoxStyle, headStyle, modalAnim = 'fade' }: SheetProps & {
   title: string;
   children: React.ReactNode;
   center?: boolean;
@@ -41,21 +41,36 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   onBack?: () => void;
   right?: React.ReactNode;
   boxStyle?: any;
+  /** Web 专用：原生 div style（clip-path / transform / transition 等合成器属性，RNW 的 View 会静默丢弃） */
+  webBoxStyle?: any;
+  /** header 宽度覆盖：容器被 clip 时把 header 钉在可视区内，避免右侧按钮被裁掉 */
+  headStyle?: any;
   modalAnim?: 'none' | 'fade';
 }) {
+  const head = (
+    <View style={[s.head, headStyle]}>
+      <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
+      <Text style={s.title}>{title}</Text>
+      <View style={s.headRight}>{right}</View>
+    </View>
+  );
   return (
     <Modal transparent animationType={modalAnim} onRequestClose={onClose}>
         <View style={[s.overlay, center && s.overlayCenter]}>
           <Pressable style={s.backdrop} onPress={onClose} />
-          {/* Animated.View：boxStyle 里的 Animated width/transform 才能生效（普通 View 会静默丢弃） */}
-          <Animated.View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide, boxStyle]}>
-            <View style={s.head}>
-              <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
-              <Text style={s.title}>{title}</Text>
-              <View style={s.headRight}>{right}</View>
-            </View>
-            {children}
-          </Animated.View>
+          {Platform.OS === 'web' && webBoxStyle
+            ? createElement('div', {
+                style: {
+                  ...(StyleSheet.flatten([s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide]) as any),
+                  ...webBoxStyle,
+                },
+              }, head, children)
+            : (
+              <Animated.View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide, boxStyle]}>
+                {head}
+                {children}
+              </Animated.View>
+            )}
         </View>
     </Modal>
   );
@@ -434,40 +449,55 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     else el.style.transform = `translate3d(${-activeIdx * PUB_SLIDE_W}px, 0, 0)`;
   };
 
-  /** 发布页展开：宽度 730→1060 由居中布局均摊到两侧——图片列随左缘左移、
-   *  发布栏随右缘右移滑出，最终整体居中（INS 同款）；返回时反向收回 */
-  const pubX = useRef(new Animated.Value(-340)).current;
+  /**
+   * 展开动画：图片列固定 720 不动，发布栏从右缘单侧滑入（用户选定，INS 同款）。
+   * Web：容器固定 1060 宽，用 clip-path 控制可见宽度（收起裁掉右侧 340）+ 发布栏 translateX，
+   *      两者都是 GPU 合成属性，全程零 layout / 零 JS 逐帧。
+   * 原生：无 clip-path，退化为 Animated width + translateX。
+   */
+  const PUB_OPEN_MS = 300;
+  const PUB_CLOSE_MS = 240;
+  const [pubOpen, setPubOpen] = useState(false);   // Web：发布栏是否展开
+  const pubX = useRef(new Animated.Value(-340)).current;   // 原生专用
   const pubLeaving = useRef(false);
   const pubAnim = useRef<Animated.CompositeAnimation | null>(null);
   const pubSheetW = pubX.interpolate({ inputRange: [-340, 0], outputRange: [730, 1060] });
-  /** 进发布页：同步停在起点并取消上一轮动画，避免首帧沿用旧宽度「闪一下」 */
+
   const enterPublish = (idx: number) => {
     pubAnim.current?.stop();
     pubAnim.current = null;
     pubLeaving.current = false;
-    pubX.setValue(-340);
     setActiveIdx(idx);
-    setStage('publish');
+    if (Platform.OS === 'web') {
+      // 先设打开态，让 clip-path/translateX 从收起位置过渡到展开位置（合成器插值）
+      setPubOpen(true);
+      setStage('publish');
+    } else {
+      pubX.setValue(-340);
+      setStage('publish');
+    }
   };
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      if (stage !== 'publish') pubLeaving.current = false;
+      return;
+    }
     if (stage !== 'publish') { pubLeaving.current = false; return; }
-    // 隔两帧再启动：让发布页 DOM 挂载 + 首帧布局/绘制先完成，
-    // 否则首次展开时「挂载子树 + 布局 + 动画 reflow」挤在同一帧必掉帧
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        pubAnim.current = Animated.timing(pubX, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false });
-        pubAnim.current.start();
-      });
-    });
-    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
+    pubX.setValue(-340);
+    pubAnim.current = Animated.timing(pubX, { toValue: 0, duration: PUB_OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    pubAnim.current.start();
   }, [stage, pubX]);
-  /** 返回图片页：发布栏滑回图片边缘（收回），再切阶段 */
+  /** 返回图片页：发布栏滑回图片右缘（Web 靠 CSS 过渡），结束后再切阶段 */
   const backFromPublish = () => {
     if (pubLeaving.current) return;
     pubLeaving.current = true;
+    if (Platform.OS === 'web') {
+      setPubOpen(false);
+      window.setTimeout(() => { if (pubLeaving.current) { pubLeaving.current = false; setStage('add'); } }, PUB_CLOSE_MS);
+      return;
+    }
     pubAnim.current?.stop();
-    pubAnim.current = Animated.timing(pubX, { toValue: -340, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: false });
+    pubAnim.current = Animated.timing(pubX, { toValue: -340, duration: PUB_CLOSE_MS, easing: Easing.in(Easing.cubic), useNativeDriver: true });
     pubAnim.current.start(({ finished }) => { if (finished) setStage('add'); });
   };
 
@@ -724,23 +754,48 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
             ) : null}
           </View>
           <View style={s.publishPanelClip}>
-            <Animated.View style={[s.publishPanel, { transform: [{ translateX: pubX }] }]}>
-              <View style={s.publishUser}>
-                <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
-                <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
-              </View>
-              <TextInput
-                multiline
-                value={caption}
-                onChangeText={setCaption}
-                placeholder="添加配文…"
-                placeholderTextColor={colors.mutedForeground}
-                maxLength={280}
-                style={s.publishInput}
-              />
-              <Text style={s.publishCount}>{caption.length}/280</Text>
-              {error ? <Text style={s.publishError}>{error}</Text> : null}
-            </Animated.View>
+            {Platform.OS === 'web' ? (
+              <div style={{
+                ...(StyleSheet.flatten(s.publishPanel) as any),
+                transform: `translateX(${pubOpen ? 0 : 340}px)`,
+                transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+                willChange: 'transform',
+              }}>
+                <View style={s.publishUser}>
+                  <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
+                  <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
+                </View>
+                <TextInput
+                  multiline
+                  value={caption}
+                  onChangeText={setCaption}
+                  placeholder="添加配文…"
+                  placeholderTextColor={colors.mutedForeground}
+                  maxLength={280}
+                  style={s.publishInput}
+                />
+                <Text style={s.publishCount}>{caption.length}/280</Text>
+                {error ? <Text style={s.publishError}>{error}</Text> : null}
+              </div>
+            ) : (
+              <Animated.View style={[s.publishPanel, { transform: [{ translateX: pubX }] }]}>
+                <View style={s.publishUser}>
+                  <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 0} avatar={profile?.avatar} size={30} />
+                  <Text style={s.publishUserName}>{profile?.name ?? ''}</Text>
+                </View>
+                <TextInput
+                  multiline
+                  value={caption}
+                  onChangeText={setCaption}
+                  placeholder="添加配文…"
+                  placeholderTextColor={colors.mutedForeground}
+                  maxLength={280}
+                  style={s.publishInput}
+                />
+                <Text style={s.publishCount}>{caption.length}/280</Text>
+                {error ? <Text style={s.publishError}>{error}</Text> : null}
+              </Animated.View>
+            )}
           </View>
         </View>
   );
@@ -933,19 +988,30 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   );
 
   /**
-   * 统一常驻 Modal：裁剪层与发布层同时挂载，仅用 display 切换——
-   * 消除 stage 切换时「卸载整棵子树 → 重新挂载 img/画布 → Modal 重排」造成的首次卡顿与收回闪烁。
-   * 发布层用 opacity 过渡淡入淡出，宽度动画由 pubX 驱动（已验证的对称展开）。
+   * 统一常驻 Modal：裁剪层与发布层同时挂载，只切 opacity——消除切换时的子树重建。
+   * Web 展开：容器固定 1060 宽（左缘 translateX(165) 钉在裁剪页位置，图片列不动），
+   *           clip-path 从 inset(0 340 0 0) 过渡到 inset(0) 露出右栏，配合发布栏 translateX 滑入——
+   *           全程 clip-path + transform 合成器插值，零 layout / 零 JS 逐帧。
    */
   const publishing = stage === 'publish';
+  const webBox = Platform.OS === 'web' ? {
+    width: 1060,
+    // 左缘钉死：1060 居中时左缘比 730 居中左移 165，补回来让图片列与裁剪页重合
+    transform: 'translateX(165px)',
+    clipPath: pubOpen ? 'inset(0 0 0 0)' : 'inset(0 340px 0 0)',
+    transition: `clip-path ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+    willChange: 'clip-path',
+  } : undefined;
   return (
     <Sheet
       title={publishing ? '创建新帖子' : '裁剪'}
       onClose={onClose}
       center
-      wide={publishing}
+      wide
       modalAnim="none"
-      boxStyle={{ width: pubSheetW } as any}
+      boxStyle={Platform.OS === 'web' ? undefined : { width: pubSheetW } as any}
+      webBoxStyle={webBox}
+      headStyle={Platform.OS === 'web' ? { width: 720 } : undefined}
       onBack={publishing ? backFromPublish : closeCrop}
       right={publishing ? (
         <Pressable onPress={publish} disabled={busy} hitSlop={8}>
