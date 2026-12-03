@@ -167,7 +167,7 @@ src/
 |---|---|---|
 | background | `oklch(10% 0 0)` | `#030303` |
 | foreground | `oklch(94% .014 95)` | `#eeebe1` |
-| primary | `oklch(88% .17 122)` | `#c5e95c` |
+| primary | 纯黑白（2026-12-03 起弃用酸性黄绿） | 暗色 `#ffffff` / 浅色 `#0a0a0a` |
 | destructive | `oklch(63% .17 36)` | `#dc5b37` |
 
 ## 常用命令

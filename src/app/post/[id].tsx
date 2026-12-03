@@ -78,7 +78,7 @@ function PostBody({ post }: { post: PostDetail }) {
           <View style={styles.nameRow}>
             <Text style={styles.name}>{post.author.name}</Text>
             {post.author.verified ? (
-              <BadgeCheck size={14} strokeWidth={2} color={colors.primary} />
+              <BadgeCheck size={14} strokeWidth={2} color="#3897f0" />
             ) : null}
           </View>
           <Text style={styles.meta}>

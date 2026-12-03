@@ -33,9 +33,9 @@ export const colors = {
   /** 按钮/胶囊描边 */
   borderStrong: token('border-strong', '#4d4d4d'),
 
-  /** 酸性黄绿强调色 */
-  primary: token('primary', '#c5e95c'),
-  primaryForeground: token('primary-fg', '#13150b'),
+  /** 主强调色（纯黑白规则，2026-12-03 弃用酸性黄绿）：暗色=白底黑字，浅色=黑底白字 */
+  primary: token('primary', '#ffffff'),
+  primaryForeground: token('primary-fg', '#0a0a0a'),
 
   /** 点赞红 */
   destructive: token('destructive', '#dc5b37'),

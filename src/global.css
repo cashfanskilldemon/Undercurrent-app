@@ -18,8 +18,9 @@
   --uc-muted: #a09f94;
   --uc-border: #242424;
   --uc-border-strong: #4d4d4d;
-  --uc-primary: #c5e95c;
-  --uc-primary-fg: #13150b;
+  /* 纯黑白规则：暗色主按钮白底黑字（2026-12-03 弃用酸性黄绿 #c5e95c） */
+  --uc-primary: #ffffff;
+  --uc-primary-fg: #0a0a0a;
   --uc-destructive: #dc5b37;
   --uc-rust: #e07144;
   --uc-menu-bg: #242424;
@@ -41,7 +42,7 @@
   --uc-hover-message-border: #4a4a4a;
 }
 
-/* 浅色：参照 Threads 浅色，白底 + 近黑字 + 保留酸性黄绿强调色 */
+/* 浅色：参照 Threads 浅色，白底 + 近黑字；主强调为黑底白字（纯黑白规则） */
 :root[data-theme='light'] {
   --uc-bg: #ffffff;
   --uc-fg: #0a0a0a;
@@ -53,7 +54,7 @@
   --uc-muted: #737373;
   --uc-border: #e6e6e6;
   --uc-border-strong: #cfcfcf;
-  --uc-primary: #6f8f1d;
+  --uc-primary: #0a0a0a;
   --uc-primary-fg: #ffffff;
   --uc-destructive: #dc5b37;
   --uc-rust: #c6613c;
