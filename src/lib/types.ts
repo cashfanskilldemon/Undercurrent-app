@@ -9,6 +9,8 @@ export interface UserBrief {
   avatar?: string | null;
   city?: string;
   role?: string;
+  /** 个人简介：列表行与悬停卡第二行展示，替代原来的 @handle */
+  bio?: string | null;
   verified?: boolean;
   followers?: number;
 }
@@ -160,7 +162,6 @@ export interface UserLink {
 
 /** 发现页艺人卡片 / 用户资料 */
 export interface UserProfile extends UserBrief {
-  bio?: string | null;
   following?: number;
   followed?: boolean;
   tracks?: number;

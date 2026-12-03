@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import type { UserProfile } from '@/lib/types';
 
 type Mode = 'followers' | 'following';
-type HoverState = { user: UserProfile; index: number; left?: number };
+type HoverState = { user: UserProfile; index: number };
 
 /**
  * 个人主页的「粉丝 / 关注」弹窗（INS 风格）。
@@ -32,12 +32,10 @@ export function FollowListSheet({
   const [busy, setBusy] = useState<number | null>(null);
   /** 悬停的行：卡片渲染在滚动区外面，避免被 ScrollView 裁掉 */
   const [hovered, setHovered] = useState<HoverState | null>(null);
-  /** 弹窗 DOM 节点：Web 端用它和 id 文本的矩形做精确对齐 */
-  const cardRef = useRef<any>(null);
   /** 弹窗实际高度：预览卡的 top 要按它夹住，保证整张卡都在框内 */
   const [cardH, setCardH] = useState(660);
   /** 预览卡实测高度（没发过内容的用户没有缩略区，卡片会矮一截） */
-  const [hoverH, setHoverH] = useState(300);
+  const [hoverH, setHoverH] = useState(210);
   /** 各行的真实 y/h（相对列表内容区），滚动后据此定位，不能用行号硬算 */
   const rowGeom = useRef<Record<number, { y: number; h: number }>>({});
   /** 列表滚动偏移：不能再按 index 估算行位置，否则一滚动卡片就飘出弹窗 */
@@ -108,14 +106,19 @@ export function FollowListSheet({
         const rowTop = 98 + rowY - scrollY.current;
         /* 行已滚出可视区就不显示，避免卡片悬在半空 */
         const visible = rowTop + rowH > 92 && rowTop < cardH - 12;
-        const below = rowTop + 44;
+        /* 紧贴 id：卡片顶边落在名字文字下沿（行高 58，名字约在 8~26），
+           不再等整行结束，中间隔着简介行会显得飘 */
+        const below = rowTop + 26;
         const maxTop = Math.max(92, cardH - hoverH - 12);
+        /* 优先在 id 正下方展开；下方放不下整卡才翻到上方，且底边贴住 id 行顶 */
         const fitsDown = below + hoverH <= cardH - 12;
-        const raw = fitsDown ? below : rowTop - hoverH - 6;
+        const raw = fitsDown ? below : rowTop - hoverH + 2;
         return {
           /* Web 端实测优先；拿不到 DOM 时用布局常量兜底
              （bodyContent 10 + row padding 6 + 头像 42 + gap 10） */
-          left: hovered.left ?? 68,
+          /* 行内布局固定：bodyContent 10 + row padding 6 + 头像 42 + gap 10 = 68，
+             即 id 文本首字母相对弹窗左边的 x；不再做 DOM 测量（实测会偏右） */
+          left: 68,
           top: Math.min(Math.max(92, raw), maxTop),
           visible,
         };
@@ -126,7 +129,7 @@ export function FollowListSheet({
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View ref={cardRef} style={styles.card} onLayout={(e) => setCardH(e.nativeEvent.layout.height)}>
+        <View style={styles.card} onLayout={(e) => setCardH(e.nativeEvent.layout.height)}>
           <View style={styles.head}>
             <Pressable onPress={onClose} hitSlop={10} style={styles.close}>
               <X size={19} color={colors.foreground} strokeWidth={2} />
@@ -180,9 +183,8 @@ export function FollowListSheet({
                 busy={busy === u.id}
                 onOpen={() => openUser(u)}
                 hovered={hovered?.user.id === u.id}
-                onHover={(v, left) => setHovered(v ? { user: u, index: i, left } : null)}
+                onHover={(v) => setHovered(v ? { user: u, index: i } : null)}
                 onLayout={(g) => onRowLayout(u.id, g)}
-                cardRef={cardRef}
               />
             ))}
 
@@ -197,9 +199,8 @@ export function FollowListSheet({
                     busy={busy === u.id}
                     onOpen={() => openUser(u)}
                     hovered={hovered?.user.id === u.id}
-                    onHover={(v, left) => setHovered(v ? { user: u, index: i, left } : null)}
+                    onHover={(v) => setHovered(v ? { user: u, index: i } : null)}
                     onLayout={(g) => onRowLayout(u.id, g)}
-                    cardRef={cardRef}
                   />
                 ))}
               </>
@@ -210,6 +211,11 @@ export function FollowListSheet({
           {hovered && hoverPos?.visible ? (
             <View
               style={[styles.floatingCard, { top: hoverPos.top, left: hoverPos.left }]}
+              onLayout={(e) => {
+                /* 用浮层自身的真实高度，避免「没内容卡片变矮」时按估算高度把卡片顶到上方 */
+                const h = e.nativeEvent.layout.height;
+                if (h > 0 && Math.abs(h - hoverH) > 1) setHoverH(h);
+              }}
               pointerEvents="box-none">
               <UserHoverCard
                 user={hovered.user}
@@ -236,7 +242,6 @@ function Row({
   hovered,
   onHover,
   onLayout,
-  cardRef,
 }: {
   user: UserProfile;
 
@@ -244,29 +249,15 @@ function Row({
   busy: boolean;
   onOpen: () => void;
   hovered: boolean;
-  onHover: (v: boolean, left?: number) => void;
+  onHover: (v: boolean) => void;
   onLayout?: (g: { y: number; h: number }) => void;
-  cardRef?: any;
 }) {
   /* 上报行的真实 y（相对列表内容区），滚动后卡片才不会错位 */
   const wrap = useRef({ y: 0, h: 58 });
   const report = () => onLayout?.({ y: wrap.current.y, h: wrap.current.h });
-  /* Web 端直接量 id 文本与弹窗的矩形差，卡片左边缘与首字母严格对齐 */
-  const nameRef = useRef<any>(null);
   const hoverProps =
     Platform.OS === 'web'
-      ? {
-          onMouseEnter: () => {
-            let left: number | undefined;
-            try {
-              const a = nameRef.current?.getBoundingClientRect?.();
-              const b = cardRef?.current?.getBoundingClientRect?.();
-              if (a && b) left = a.left - b.left;
-            } catch { /* 原生端走兜底 */ }
-            onHover(true, left);
-          },
-          onMouseLeave: () => onHover(false),
-        }
+      ? { onMouseEnter: () => onHover(true), onMouseLeave: () => onHover(false) }
       : {};
   return (
     <View
@@ -282,10 +273,10 @@ function Row({
           <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={42} />
         </Pressable>
         <Pressable onPress={onOpen} style={styles.rowBody} hitSlop={2}>
-          <Text ref={nameRef} style={styles.rowName} numberOfLines={1}>{user.name}</Text>
+          <Text style={styles.rowName} numberOfLines={1}>{user.name}</Text>
+          {/* 名字下面只放简介，不显示 @账号（INS 同款：显示真名/简介） */}
           <Text style={styles.rowMeta} numberOfLines={1}>
-            {user.handle ? `@${user.handle}` : ''}
-            {user.bio ? ` · ${user.bio}` : user.city ? ` · ${user.city}` : ''}
+            {user.bio || user.city || user.role || ''}
           </Text>
         </Pressable>
         <Pressable
@@ -342,7 +333,7 @@ const styles = StyleSheet.create({
   },
   rowWrap: { position: 'relative' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 6 },
-  /* left 由实测的 id 文本首字母 x 给出，保证卡片左边缘与 id 首字母对齐 */
+  /* left: 68 = id 文本首字母相对弹窗左边的 x，卡片左边缘与首字对齐 */
   floatingCard: { position: 'absolute', zIndex: 80 },
   rowBody: { flex: 1, gap: 2 },
   rowName: { fontSize: 13.5, fontWeight: '600', color: colors.foreground },

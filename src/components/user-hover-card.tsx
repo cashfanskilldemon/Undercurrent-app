@@ -18,7 +18,7 @@ function thumbUri(file?: string | null): string | null {
 
 /**
  * 鼠标停在用户 ID 上的预览卡（与「推荐关注」那一列同款）：
- * 名字 / handle / 简介 / 粉丝数 + 最近 3 条内容缩略 + 关注按钮，整卡可点进主页。
+ * 名字 / 简介 / 身份·城市 / 粉丝数 + 最近 3 条内容缩略 + 关注按钮，整卡可点进主页。
  */
 export function UserHoverCard({
   user,
@@ -65,9 +65,12 @@ export function UserHoverCard({
             <Text style={styles.name} numberOfLines={1}>{user.name}</Text>
             {user.verified ? <BadgeCheck size={15} strokeWidth={2.2} color={colors.primary} /> : null}
           </View>
-          <Text style={styles.handle} numberOfLines={1}>@{user.handle}</Text>
+          {/* 名字下面只放简介，不显示 @账号；身份·城市降为灰色次级信息 */}
+          {user.bio ? (
+            <Text style={styles.bio} numberOfLines={1}>{user.bio}</Text>
+          ) : null}
           {user.city || user.role ? (
-            <Text style={styles.bio} numberOfLines={2}>
+            <Text style={styles.sub} numberOfLines={2}>
               {[user.role, user.city].filter(Boolean).join(' · ')}
             </Text>
           ) : null}
@@ -119,7 +122,7 @@ const styles = StyleSheet.create({
   info: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   name: { fontSize: 15.5, fontWeight: '700', color: colors.foreground },
-  handle: { fontSize: 12.5, color: colors.mutedForeground },
+  sub: { fontSize: 12.5, color: colors.mutedForeground },
   bio: { fontSize: 12.5, lineHeight: 18, color: colors.foreground, marginTop: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   meta: { fontSize: 12, color: colors.mutedForeground },
