@@ -1,8 +1,10 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Search, UserRoundPlus, X } from 'lucide-react-native';
 
 import { Avatar } from '@/components/avatar';
+import { UserHoverCard } from '@/components/user-hover-card';
 import { colors } from '@/constants/theme';
 import { api } from '@/lib/api';
 import type { UserProfile } from '@/lib/types';
@@ -22,10 +24,18 @@ export function FollowListSheet({
   userId: number;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const [q, setQ] = useState('');
   const [list, setList] = useState<UserProfile[] | null>(null);
   const [suggested, setSuggested] = useState<UserProfile[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+
+  /** 点名字 / 头像 / 卡片进对方主页 */
+  const openUser = (u: UserProfile) => {
+    onClose();
+    router.push(`/u/${u.handle}`);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -110,14 +120,30 @@ export function FollowListSheet({
             ) : null}
 
             {list?.map((u) => (
-              <Row key={u.id} user={u} onToggle={() => toggleFollow(u)} busy={busy === u.id} />
+              <Row
+                key={u.id}
+                user={u}
+                onToggle={() => toggleFollow(u)}
+                busy={busy === u.id}
+                onOpen={() => openUser(u)}
+                hovered={hovered === u.id}
+                onHover={(v) => setHovered(v ? u.id : null)}
+              />
             ))}
 
             {isEmpty && suggested.length ? (
               <>
                 <Text style={styles.suggestTitle}>为你推荐</Text>
                 {suggested.map((u) => (
-                  <Row key={`s-${u.id}`} user={u} onToggle={() => toggleFollow(u)} busy={busy === u.id} />
+                  <Row
+                    key={`s-${u.id}`}
+                    user={u}
+                    onToggle={() => toggleFollow(u)}
+                    busy={busy === u.id}
+                    onOpen={() => openUser(u)}
+                    hovered={hovered === u.id}
+                    onHover={(v) => setHovered(v ? u.id : null)}
+                  />
                 ))}
               </>
             ) : null}
@@ -128,29 +154,64 @@ export function FollowListSheet({
   );
 }
 
-function Row({ user, onToggle, busy }: { user: UserProfile; onToggle: () => void; busy: boolean }) {
+function Row({
+  user,
+  onToggle,
+  busy,
+  onOpen,
+  hovered,
+  onHover,
+}: {
+  user: UserProfile;
+  onToggle: () => void;
+  busy: boolean;
+  onOpen: () => void;
+  hovered: boolean;
+  onHover: (v: boolean) => void;
+}) {
+  const hoverProps =
+    Platform.OS === 'web'
+      ? { onMouseEnter: () => onHover(true), onMouseLeave: () => onHover(false) }
+      : {};
   return (
-    <View style={styles.row}>
-      <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={42} />
-      <View style={styles.rowBody}>
-        <Text style={styles.rowName} numberOfLines={1}>{user.name}</Text>
-        <Text style={styles.rowMeta} numberOfLines={1}>
-          {user.handle ? `@${user.handle}` : ''}
-          {user.bio ? ` · ${user.bio}` : user.city ? ` · ${user.city}` : ''}
-        </Text>
+    <View style={[styles.rowWrap, hovered && { zIndex: 50 }]} {...hoverProps}>
+      <View style={styles.row}>
+        <Pressable onPress={onOpen} hitSlop={4}>
+          <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={42} />
+        </Pressable>
+        <Pressable onPress={onOpen} style={styles.rowBody} hitSlop={2}>
+          <Text style={styles.rowName} numberOfLines={1}>{user.name}</Text>
+          <Text style={styles.rowMeta} numberOfLines={1}>
+            {user.handle ? `@${user.handle}` : ''}
+            {user.bio ? ` · ${user.bio}` : user.city ? ` · ${user.city}` : ''}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={onToggle}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.action,
+            user.followed && styles.actionOn,
+            (pressed || busy) && { opacity: 0.7 },
+          ]}>
+          <Text style={[styles.actionText, user.followed && styles.actionTextOn]}>
+            {user.followed ? '已关注' : '关注'}
+          </Text>
+        </Pressable>
       </View>
-      <Pressable
-        onPress={onToggle}
-        disabled={busy}
-        style={({ pressed }) => [
-          styles.action,
-          user.followed && styles.actionOn,
-          (pressed || busy) && { opacity: 0.7 },
-        ]}>
-        <Text style={[styles.actionText, user.followed && styles.actionTextOn]}>
-          {user.followed ? '已关注' : '关注'}
-        </Text>
-      </Pressable>
+
+      {hovered ? (
+        <View style={styles.hoverWrap} pointerEvents="box-none">
+          <UserHoverCard
+            user={user}
+            followed={Boolean(user.followed)}
+            onToggleFollow={onToggle}
+            onEnter={() => onHover(true)}
+            onLeave={() => onHover(false)}
+            onOpen={onOpen}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -189,7 +250,9 @@ const styles = StyleSheet.create({
     fontSize: 13, fontWeight: '700', color: colors.foreground,
     marginTop: 18, marginBottom: 4, paddingHorizontal: 6,
   },
+  rowWrap: { position: 'relative' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 6 },
+  hoverWrap: { position: 'absolute', right: 2, top: 46, zIndex: 60 },
   rowBody: { flex: 1, gap: 2 },
   rowName: { fontSize: 13.5, fontWeight: '600', color: colors.foreground },
   rowMeta: { fontSize: 12, color: colors.mutedForeground },

@@ -744,8 +744,12 @@ export default function MeScreen() {
         />
       ) : null}
 
-      {followSheet && userId ? (
-        <FollowListSheet mode={followSheet} userId={userId} onClose={() => setFollowSheet(null)} />
+      {followSheet ? (
+        <FollowListSheet
+          mode={followSheet}
+          userId={(userId ?? me?.id ?? 0) as number}
+          onClose={() => setFollowSheet(null)}
+        />
       ) : null}
     </View>
   );
