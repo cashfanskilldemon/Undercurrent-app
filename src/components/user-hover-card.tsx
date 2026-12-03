@@ -80,7 +80,7 @@ export function UserHoverCard({
           </View>
         </Pressable>
         <Pressable onPress={onOpen}>
-          <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={58} />
+          <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={62} />
         </Pressable>
       </View>
 
@@ -113,7 +113,7 @@ export function UserHoverCard({
 
 const styles = StyleSheet.create({
   card: {
-    width: 300, padding: 18, borderRadius: 16, backgroundColor: colors.card,
+    width: 320, padding: 20, borderRadius: 16, backgroundColor: colors.card,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
     gap: 12, zIndex: 20,
     ...(Platform.OS === 'web' ? ({ boxShadow: '0 20px 48px rgba(0,0,0,0.6)' } as any) : null),
@@ -121,23 +121,23 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   info: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  name: { fontSize: 15.5, fontWeight: '700', color: colors.foreground },
-  sub: { fontSize: 12.5, color: colors.mutedForeground },
-  bio: { fontSize: 12.5, lineHeight: 18, color: colors.foreground, marginTop: 2 },
+  name: { fontSize: 17, fontWeight: '700', color: colors.foreground },
+  sub: { fontSize: 13, color: colors.mutedForeground },
+  bio: { fontSize: 13.5, lineHeight: 19, color: colors.foreground, marginTop: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  meta: { fontSize: 12, color: colors.mutedForeground },
+  meta: { fontSize: 13, color: colors.mutedForeground },
   thumbs: { flexDirection: 'row', gap: 4 },
   noContent: {
-    fontSize: 11.5, color: colors.mutedForeground, textAlign: 'center',
+    fontSize: 12.5, color: colors.mutedForeground, textAlign: 'center',
     paddingVertical: 10, backgroundColor: colors.accent, borderRadius: 10,
   },
-  /* 固定 82×82：只有 1-2 条内容时不会被拉成一整行大图，卡片高度也稳定 */
-  thumb: { width: 82, aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.accent },
+  /* 固定 88×88：只有 1-2 条内容时不会被拉成一整行大图，卡片高度也稳定 */
+  thumb: { width: 88, aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.accent },
   follow: {
-    height: 34, borderRadius: 999, backgroundColor: colors.foreground,
+    height: 38, borderRadius: 999, backgroundColor: colors.foreground,
     alignItems: 'center', justifyContent: 'center',
   },
   followOn: { backgroundColor: colors.accent },
-  followText: { fontSize: 13, fontWeight: '700', color: colors.background },
+  followText: { fontSize: 14, fontWeight: '700', color: colors.background },
   followTextOn: { color: colors.foreground },
 });

@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Search, UserRoundPlus, X } from 'lucide-react-native';
 
 import { Avatar } from '@/components/avatar';
@@ -11,6 +11,15 @@ import type { UserProfile } from '@/lib/types';
 
 type Mode = 'followers' | 'following';
 type HoverState = { user: UserProfile; index: number };
+
+/* 列表留白与行内布局。id 首字母相对弹窗左边的 x 由这些常量算出，
+   改留白时预览卡的 left 自动跟着变，不再硬编码漂移 */
+const LIST_PAD_X = 24;
+const ROW_PAD_X = 16;
+const ROW_AVATAR = 42;
+const ROW_GAP = 10;
+const ID_LEFT = LIST_PAD_X + ROW_PAD_X + ROW_AVATAR + ROW_GAP; // = 92
+const ROW_EST = 62; // 字号放大后的估算行高，仅作 onLayout 未就绪时的兜底
 
 /**
  * 个人主页的「粉丝 / 关注」弹窗（INS 风格）。
@@ -32,10 +41,15 @@ export function FollowListSheet({
   const [busy, setBusy] = useState<number | null>(null);
   /** 悬停的行：卡片渲染在滚动区外面，避免被 ScrollView 裁掉 */
   const [hovered, setHovered] = useState<HoverState | null>(null);
+  /** 实际渲染的卡片：hover 变 null 后先播完淡出再卸载，实现渐隐渐显 */
+  const [shown, setShown] = useState<HoverState | null>(null);
+  const fade = useRef(new Animated.Value(0)).current;
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 弹窗实际高度：预览卡的 top 要按它夹住，保证整张卡都在框内 */
-  const [cardH, setCardH] = useState(660);
+  const [cardH, setCardH] = useState(720);
   /** 预览卡实测高度（没发过内容的用户没有缩略区，卡片会矮一截） */
-  const [hoverH, setHoverH] = useState(210);
+  const [hoverH, setHoverH] = useState(260);
   /** 各行的真实 y/h（相对列表内容区），滚动后据此定位，不能用行号硬算 */
   const rowGeom = useRef<Record<number, { y: number; h: number }>>({});
   /** 列表滚动偏移：不能再按 index 估算行位置，否则一滚动卡片就飘出弹窗 */
@@ -54,6 +68,33 @@ export function FollowListSheet({
     onClose();
     router.push(`/u/${u.handle}`);
   };
+
+  /* 预览卡淡入 / 淡出：从行移到卡片会短暂 leave，延迟 60ms 再淡出避免闪一下 */
+  useEffect(() => {
+    if (hovered) {
+      if (leaveTimer.current) { clearTimeout(leaveTimer.current); leaveTimer.current = null; }
+      animRef.current?.stop();
+      setShown(hovered);
+      animRef.current = Animated.timing(fade, {
+        toValue: 1, duration: 180, useNativeDriver: false,
+      });
+      animRef.current.start();
+    } else {
+      leaveTimer.current = setTimeout(() => {
+        animRef.current?.stop();
+        animRef.current = Animated.timing(fade, {
+          toValue: 0, duration: 150, useNativeDriver: false,
+        });
+        animRef.current.start(({ finished }) => { if (finished) setShown(null); });
+      }, 60);
+    }
+  }, [hovered]);
+
+  /* 弹窗卸载时清掉未播完的动画与定时器 */
+  useEffect(() => () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    animRef.current?.stop();
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -98,27 +139,24 @@ export function FollowListSheet({
 
   /* 悬停卡定位：全部用实测坐标。行 y 减掉滚动偏移 → 相对弹窗顶；
      left 取 id 文本首字母的 x → 卡片左边缘与 id 首字母严格对齐 */
-  const hoverPos = hovered
+  const hoverPos = shown
     ? (() => {
-        const g = rowGeom.current[hovered.user.id];
-        const rowY = g?.y ?? hovered.index * 58;
-        const rowH = g?.h ?? 58;
+        const g = rowGeom.current[shown.user.id];
+        const rowY = g?.y ?? shown.index * ROW_EST;
+        const rowH = g?.h ?? ROW_EST;
         const rowTop = 98 + rowY - scrollY.current;
         /* 行已滚出可视区就不显示，避免卡片悬在半空 */
         const visible = rowTop + rowH > 92 && rowTop < cardH - 12;
         /* 紧贴 id：卡片顶边落在名字文字下沿（行高 58，名字约在 8~26），
            不再等整行结束，中间隔着简介行会显得飘 */
-        const below = rowTop + 26;
+        const below = rowTop + 30;
         const maxTop = Math.max(92, cardH - hoverH - 12);
         /* 优先在 id 正下方展开；下方放不下整卡才翻到上方，且底边贴住 id 行顶 */
         const fitsDown = below + hoverH <= cardH - 12;
         const raw = fitsDown ? below : rowTop - hoverH + 2;
         return {
-          /* Web 端实测优先；拿不到 DOM 时用布局常量兜底
-             （bodyContent 10 + row padding 6 + 头像 42 + gap 10） */
-          /* 行内布局固定：bodyContent 10 + row padding 6 + 头像 42 + gap 10 = 68，
-             即 id 文本首字母相对弹窗左边的 x；不再做 DOM 测量（实测会偏右） */
-          left: 68,
+          /* id 文本首字母相对弹窗左边的 x，卡片左边缘与首字对齐 */
+          left: ID_LEFT,
           top: Math.min(Math.max(92, raw), maxTop),
           visible,
         };
@@ -207,26 +245,28 @@ export function FollowListSheet({
             ) : null}
           </ScrollView>
 
-          {/* 预览卡固定在弹窗这一层：不进 ScrollView，避免被滚动容器裁掉；位置按实测行坐标并夹在框内 */}
-          {hovered && hoverPos?.visible ? (
-            <View
-              style={[styles.floatingCard, { top: hoverPos.top, left: hoverPos.left }]}
+          {/* 预览卡固定在弹窗这一层：不进 ScrollView，避免被滚动容器裁掉；渐隐渐显 */}
+          {shown && hoverPos && (hovered ? hoverPos.visible : true) ? (
+            <Animated.View
+              style={[styles.floatingCard, {
+                top: hoverPos.top, left: hoverPos.left, opacity: fade,
+              }]}
               onLayout={(e) => {
                 /* 用浮层自身的真实高度，避免「没内容卡片变矮」时按估算高度把卡片顶到上方 */
                 const h = e.nativeEvent.layout.height;
                 if (h > 0 && Math.abs(h - hoverH) > 1) setHoverH(h);
               }}
-              pointerEvents="box-none">
+              pointerEvents={hovered ? 'box-none' : 'none'}>
               <UserHoverCard
-                user={hovered.user}
-                followed={Boolean(hovered.user.followed)}
-                onToggleFollow={() => toggleFollow(hovered.user)}
-                onOpen={() => openUser(hovered.user)}
-                onEnter={() => setHovered(hovered)}
+                user={list?.find((u) => u.id === shown.user.id) ?? shown.user}
+                followed={Boolean((list?.find((u) => u.id === shown.user.id) ?? shown.user).followed)}
+                onToggleFollow={() => toggleFollow(shown.user)}
+                onOpen={() => openUser(shown.user)}
+                onEnter={() => setHovered(shown)}
                 onLeave={() => setHovered(null)}
                 onHeight={setHoverH}
               />
-            </View>
+            </Animated.View>
           ) : null}
         </View>
       </View>
@@ -270,7 +310,7 @@ function Row({
       {...hoverProps}>
       <View style={styles.row}>
         <Pressable onPress={onOpen} hitSlop={4}>
-          <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={42} />
+          <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={ROW_AVATAR} />
         </Pressable>
         <Pressable onPress={onOpen} style={styles.rowBody} hitSlop={2}>
           <Text style={styles.rowName} numberOfLines={1}>{user.name}</Text>
@@ -303,21 +343,21 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.62)', padding: 20,
   },
   card: {
-    width: 520, maxWidth: '100%', height: 660, maxHeight: '88%',
+    width: 520, maxWidth: '100%', height: 720, maxHeight: '90%',
     borderRadius: 20, backgroundColor: colors.elevated, overflow: 'hidden',
     ...(Platform.OS === 'web' ? ({ boxShadow: '0 24px 64px rgba(0,0,0,0.55)' } as any) : null),
   },
   head: { height: 52, alignItems: 'center', justifyContent: 'center' },
-  close: { position: 'absolute', left: 16, top: 16 },
-  headTitle: { fontSize: 14.5, fontWeight: '700', color: colors.foreground },
+  close: { position: 'absolute', left: 20, top: 16 },
+  headTitle: { fontSize: 16, fontWeight: '700', color: colors.foreground },
   searchWrap: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    height: 38, marginHorizontal: 16, paddingHorizontal: 12,
+    height: 38, marginHorizontal: 24, paddingHorizontal: 14,
     borderRadius: 999, backgroundColor: colors.input,
   },
-  searchInput: { flex: 1, fontSize: 13.5, color: colors.foreground, outlineStyle: 'none' as any },
+  searchInput: { flex: 1, fontSize: 14.5, color: colors.foreground, outlineStyle: 'none' as any },
   body: { marginTop: 8 },
-  bodyContent: { paddingHorizontal: 10, paddingBottom: 16 },
+  bodyContent: { paddingHorizontal: LIST_PAD_X, paddingBottom: 16 },
   loading: { paddingVertical: 40, alignItems: 'center' },
   empty: { alignItems: 'center', paddingTop: 26, paddingBottom: 18, paddingHorizontal: 30 },
   emptyIcon: {
@@ -325,24 +365,27 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(238,235,225,0.55)', alignItems: 'center', justifyContent: 'center',
     marginBottom: 12,
   },
-  emptyTitle: { fontSize: 15.5, fontWeight: '700', color: colors.foreground, marginBottom: 6 },
-  emptyText: { fontSize: 12.5, lineHeight: 18, color: colors.mutedForeground, textAlign: 'center' },
+  emptyTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground, marginBottom: 6 },
+  emptyText: { fontSize: 13.5, lineHeight: 19, color: colors.mutedForeground, textAlign: 'center' },
   suggestTitle: {
-    fontSize: 13, fontWeight: '700', color: colors.foreground,
-    marginTop: 18, marginBottom: 4, paddingHorizontal: 6,
+    fontSize: 14, fontWeight: '700', color: colors.foreground,
+    marginTop: 18, marginBottom: 4, paddingHorizontal: ROW_PAD_X,
   },
   rowWrap: { position: 'relative' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 6 },
-  /* left: 68 = id 文本首字母相对弹窗左边的 x，卡片左边缘与首字对齐 */
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: ROW_GAP,
+    paddingVertical: 10, paddingHorizontal: ROW_PAD_X,
+  },
+  /* left 用 ID_LEFT（= id 首字母相对弹窗左边的 x），与首字对齐 */
   floatingCard: { position: 'absolute', zIndex: 80 },
-  rowBody: { flex: 1, gap: 2 },
-  rowName: { fontSize: 13.5, fontWeight: '600', color: colors.foreground },
-  rowMeta: { fontSize: 12, color: colors.mutedForeground },
+  rowBody: { flex: 1, gap: 3 },
+  rowName: { fontSize: 15, fontWeight: '600', color: colors.foreground },
+  rowMeta: { fontSize: 13, color: colors.mutedForeground },
   action: {
-    minWidth: 70, height: 30, paddingHorizontal: 12, borderRadius: 999,
+    minWidth: 80, height: 34, paddingHorizontal: 14, borderRadius: 999,
     backgroundColor: colors.foreground, alignItems: 'center', justifyContent: 'center',
   },
   actionOn: { backgroundColor: colors.accent },
-  actionText: { fontSize: 12.5, fontWeight: '700', color: colors.background },
+  actionText: { fontSize: 13.5, fontWeight: '700', color: colors.background },
   actionTextOn: { color: colors.mutedForeground },
 });
