@@ -31,6 +31,10 @@ export function FollowListSheet({
   const [busy, setBusy] = useState<number | null>(null);
   /** 悬停的行：卡片渲染在滚动区外面，避免被 ScrollView 裁掉 */
   const [hovered, setHovered] = useState<{ user: UserProfile; index: number } | null>(null);
+  /** 弹窗实际高度：预览卡的 top 要按它夹住，保证整张卡都在框内 */
+  const [cardH, setCardH] = useState(660);
+  /** 预览卡高度估算（名字/身份/粉丝数 + 3 缩略 + 按钮） */
+  const CARD_EST = 300;
 
   /** 点名字 / 头像 / 卡片进对方主页 */
   const openUser = (u: UserProfile) => {
@@ -83,7 +87,7 @@ export function FollowListSheet({
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={styles.card}>
+        <View style={styles.card} onLayout={(e) => setCardH(e.nativeEvent.layout.height)}>
           <View style={styles.head}>
             <Pressable onPress={onClose} hitSlop={10} style={styles.close}>
               <X size={19} color={colors.foreground} strokeWidth={2} />
@@ -153,7 +157,15 @@ export function FollowListSheet({
           {/* 预览卡固定在弹窗这一层：不进 ScrollView，避免被滚动容器裁掉；top 按行位置估算并夹在框内 */}
           {hovered ? (
             <View
-              style={[styles.floatingCard, { top: Math.min(92 + hovered.index * 56, 250) }]}
+              style={[
+                styles.floatingCard,
+                {
+                  top: Math.max(
+                    16,
+                    Math.min(92 + hovered.index * 56, cardH - CARD_EST - 16),
+                  ),
+                },
+              ]}
               pointerEvents="box-none">
               <UserHoverCard
                 user={hovered.user}
@@ -228,7 +240,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.62)', padding: 20,
   },
   card: {
-    width: 420, maxWidth: '100%', maxHeight: '82%',
+    width: 520, maxWidth: '100%', height: 660, maxHeight: '88%',
     borderRadius: 20, backgroundColor: colors.elevated, overflow: 'hidden',
     ...(Platform.OS === 'web' ? ({ boxShadow: '0 24px 64px rgba(0,0,0,0.55)' } as any) : null),
   },
