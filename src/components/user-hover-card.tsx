@@ -28,6 +28,7 @@ export function UserHoverCard({
   onEnter,
   onLeave,
   onOpen,
+  onHeight,
 }: {
   user: UserBrief;
   followed: boolean;
@@ -37,6 +38,8 @@ export function UserHoverCard({
   onEnter?: () => void;
   onLeave?: () => void;
   onOpen?: () => void;
+  /** 上报实际高度：没有内容时卡片会矮一大截，外层据此重新算定位 */
+  onHeight?: (h: number) => void;
 }) {
   const [thumbs, setThumbs] = useState<PostItem[]>([]);
 
@@ -54,6 +57,7 @@ export function UserHoverCard({
     <View
       testID={closing ? 'user-hover-card-closing' : 'user-hover-card'}
       style={styles.card}
+      onLayout={(e) => onHeight?.(e.nativeEvent.layout.height)}
       {...hoverProps}>
       <View style={styles.top}>
         <Pressable onPress={onOpen} style={styles.info}>
@@ -88,7 +92,10 @@ export function UserHoverCard({
             );
           })}
         </View>
-      ) : null}
+      ) : (
+        /* 没发过图文/视频：不留空白，用一行提示占住这块，卡片高度和有声内容时接近 */
+        <Text style={styles.noContent}>还没有发过内容</Text>
+      )}
 
       <Pressable
         onPress={onToggleFollow}
@@ -117,7 +124,12 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   meta: { fontSize: 12, color: colors.mutedForeground },
   thumbs: { flexDirection: 'row', gap: 4 },
-  thumb: { flex: 1, aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.accent },
+  noContent: {
+    fontSize: 11.5, color: colors.mutedForeground, textAlign: 'center',
+    paddingVertical: 10, backgroundColor: colors.accent, borderRadius: 10,
+  },
+  /* 固定 82×82：只有 1-2 条内容时不会被拉成一整行大图，卡片高度也稳定 */
+  thumb: { width: 82, aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.accent },
   follow: {
     height: 34, borderRadius: 999, backgroundColor: colors.foreground,
     alignItems: 'center', justifyContent: 'center',

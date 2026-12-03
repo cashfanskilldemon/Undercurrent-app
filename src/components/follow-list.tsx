@@ -33,8 +33,8 @@ export function FollowListSheet({
   const [hovered, setHovered] = useState<{ user: UserProfile; index: number } | null>(null);
   /** 弹窗实际高度：预览卡的 top 要按它夹住，保证整张卡都在框内 */
   const [cardH, setCardH] = useState(660);
-  /** 预览卡高度估算（名字/身份/粉丝数 + 3 缩略 + 按钮） */
-  const CARD_EST = 300;
+  /** 预览卡实测高度（没发过内容的用户没有缩略区，卡片会矮一截） */
+  const [hoverH, setHoverH] = useState(300);
 
   /** 点名字 / 头像 / 卡片进对方主页 */
   const openUser = (u: UserProfile) => {
@@ -162,7 +162,7 @@ export function FollowListSheet({
                 {
                   top: Math.max(
                     16,
-                    Math.min(92 + hovered.index * 56, cardH - CARD_EST - 16),
+                    Math.min(92 + hovered.index * 56, cardH - hoverH - 16),
                   ),
                 },
               ]}
@@ -174,6 +174,7 @@ export function FollowListSheet({
                 onOpen={() => openUser(hovered.user)}
                 onEnter={() => setHovered(hovered)}
                 onLeave={() => setHovered(null)}
+                onHeight={setHoverH}
               />
             </View>
           ) : null}
