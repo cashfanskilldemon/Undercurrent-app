@@ -29,7 +29,8 @@ export function FollowListSheet({
   const [list, setList] = useState<UserProfile[] | null>(null);
   const [suggested, setSuggested] = useState<UserProfile[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
-  const [hovered, setHovered] = useState<number | null>(null);
+  /** 悬停的行：卡片渲染在滚动区外面，避免被 ScrollView 裁掉 */
+  const [hovered, setHovered] = useState<{ user: UserProfile; index: number } | null>(null);
 
   /** 点名字 / 头像 / 卡片进对方主页 */
   const openUser = (u: UserProfile) => {
@@ -119,35 +120,51 @@ export function FollowListSheet({
               </View>
             ) : null}
 
-            {list?.map((u) => (
+            {list?.map((u, i) => (
               <Row
                 key={u.id}
                 user={u}
                 onToggle={() => toggleFollow(u)}
                 busy={busy === u.id}
                 onOpen={() => openUser(u)}
-                hovered={hovered === u.id}
-                onHover={(v) => setHovered(v ? u.id : null)}
+                hovered={hovered?.user.id === u.id}
+                onHover={(v) => setHovered(v ? { user: u, index: i } : null)}
               />
             ))}
 
             {isEmpty && suggested.length ? (
               <>
                 <Text style={styles.suggestTitle}>为你推荐</Text>
-                {suggested.map((u) => (
+                {suggested.map((u, i) => (
                   <Row
                     key={`s-${u.id}`}
                     user={u}
                     onToggle={() => toggleFollow(u)}
                     busy={busy === u.id}
                     onOpen={() => openUser(u)}
-                    hovered={hovered === u.id}
-                    onHover={(v) => setHovered(v ? u.id : null)}
+                    hovered={hovered?.user.id === u.id}
+                    onHover={(v) => setHovered(v ? { user: u, index: i } : null)}
                   />
                 ))}
               </>
             ) : null}
           </ScrollView>
+
+          {/* 预览卡固定在弹窗这一层：不进 ScrollView，避免被滚动容器裁掉；top 按行位置估算并夹在框内 */}
+          {hovered ? (
+            <View
+              style={[styles.floatingCard, { top: Math.min(92 + hovered.index * 56, 250) }]}
+              pointerEvents="box-none">
+              <UserHoverCard
+                user={hovered.user}
+                followed={Boolean(hovered.user.followed)}
+                onToggleFollow={() => toggleFollow(hovered.user)}
+                onOpen={() => openUser(hovered.user)}
+                onEnter={() => setHovered(hovered)}
+                onLeave={() => setHovered(null)}
+              />
+            </View>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -163,6 +180,7 @@ function Row({
   onHover,
 }: {
   user: UserProfile;
+
   onToggle: () => void;
   busy: boolean;
   onOpen: () => void;
@@ -200,18 +218,6 @@ function Row({
         </Pressable>
       </View>
 
-      {hovered ? (
-        <View style={styles.hoverWrap} pointerEvents="box-none">
-          <UserHoverCard
-            user={user}
-            followed={Boolean(user.followed)}
-            onToggleFollow={onToggle}
-            onEnter={() => onHover(true)}
-            onLeave={() => onHover(false)}
-            onOpen={onOpen}
-          />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -252,7 +258,7 @@ const styles = StyleSheet.create({
   },
   rowWrap: { position: 'relative' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 6 },
-  hoverWrap: { position: 'absolute', right: 2, top: 46, zIndex: 60 },
+  floatingCard: { position: 'absolute', right: 8, zIndex: 80 },
   rowBody: { flex: 1, gap: 2 },
   rowName: { fontSize: 13.5, fontWeight: '600', color: colors.foreground },
   rowMeta: { fontSize: 12, color: colors.mutedForeground },
