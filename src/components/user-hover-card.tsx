@@ -75,7 +75,7 @@ export function UserHoverCard({
         <View style={styles.info}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>{user.name}</Text>
-            {user.verified ? <BadgeCheck size={15} strokeWidth={2.2} color={colors.primary} /> : null}
+            {user.verified ? <BadgeCheck size={15} strokeWidth={2.2} color="#3897f0" /> : null}
           </View>
           <Text style={styles.bio} numberOfLines={1}>
             {user.bio || [user.role, user.city].filter(Boolean).join(' · ') || ''}
@@ -116,7 +116,7 @@ export function UserHoverCard({
 
       <View style={styles.actions}>
         <Pressable onPress={onMessage} style={styles.message}>
-          <Send size={14} color={colors.primaryForeground} strokeWidth={2.2} />
+          <Send size={14} color={colors.hoverMessageFg} strokeWidth={2.2} />
           <Text style={styles.messageText}>发消息</Text>
         </Pressable>
         <Pressable
@@ -157,16 +157,21 @@ const styles = StyleSheet.create({
   },
   noContentText: { fontSize: 12.5, color: colors.mutedForeground },
   actions: { flexDirection: 'row', gap: 8 },
+  /* 纯黑白按钮，与右栏推荐关注的悬停卡同款：发消息深底白字描边，关注白底黑字（已关注翻转） */
   message: {
-    flex: 1, height: 38, borderRadius: 999, backgroundColor: colors.primary,
+    flex: 1, height: 38, borderRadius: 999, backgroundColor: colors.hoverMessageBg,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hoverMessageBorder,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
   },
-  messageText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
+  messageText: { fontSize: 13.5, fontWeight: '600', color: colors.hoverMessageFg },
   follow: {
-    flex: 1, height: 38, borderRadius: 999, backgroundColor: colors.foreground,
+    flex: 1, height: 38, borderRadius: 999, backgroundColor: colors.hoverFollowBg,
     alignItems: 'center', justifyContent: 'center',
   },
-  followOn: { backgroundColor: colors.accent },
-  followText: { fontSize: 13.5, fontWeight: '700', color: colors.background },
-  followTextOn: { color: colors.mutedForeground },
+  followOn: {
+    backgroundColor: colors.hoverFollowOnBg,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hoverFollowOnBorder,
+  },
+  followText: { fontSize: 13.5, fontWeight: '700', color: colors.hoverFollowFg },
+  followTextOn: { color: colors.hoverFollowOnFg },
 });
