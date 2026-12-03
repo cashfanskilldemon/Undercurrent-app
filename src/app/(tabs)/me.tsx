@@ -32,6 +32,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
+import { FollowListSheet } from '@/components/follow-list';
 import { RegionPicker } from '@/components/region-picker';
 import { pickAndUploadAvatar } from '@/lib/avatar-upload';
 import { useComposer } from '@/lib/composer';
@@ -534,6 +535,8 @@ export default function MeScreen() {
   const { openComposer } = useComposer();
   const [tab, setTab] = useState<ProfileTab>('posts');
   const [editing, setEditing] = useState(false);
+  /** 粉丝 / 关注弹窗 */
+  const [followSheet, setFollowSheet] = useState<'followers' | 'following' | null>(null);
 
   const profile = useResource<UserProfile>(userId == null ? null : `/api/users/${userId}`);
   // 后端暂无按作者过滤的参数，数据量小，拉全量在前端筛
@@ -632,8 +635,8 @@ export default function MeScreen() {
                   <Text style={styles.handle}>@{me?.handle ?? ''}</Text>
                   <View style={styles.stats}>
                     <Stat num={me?.posts ?? 0} label="帖子" onPress={() => setTab('posts')} />
-                    <Stat num={me?.followers ?? 0} label="粉丝" />
-                    <Stat num={me?.following ?? 0} label="关注" />
+                    <Stat num={me?.followers ?? 0} label="粉丝" onPress={() => setFollowSheet('followers')} />
+                    <Stat num={me?.following ?? 0} label="关注" onPress={() => setFollowSheet('following')} />
                   </View>
                   {me?.bio ? <Text style={styles.bio}>{me.bio}</Text> : null}
                   {me?.role || me?.city ? (
@@ -739,6 +742,10 @@ export default function MeScreen() {
           }}
           onAvatarChanged={profile.reload}
         />
+      ) : null}
+
+      {followSheet && userId ? (
+        <FollowListSheet mode={followSheet} userId={userId} onClose={() => setFollowSheet(null)} />
       ) : null}
     </View>
   );
