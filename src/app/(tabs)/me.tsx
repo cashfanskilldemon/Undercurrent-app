@@ -661,9 +661,9 @@ export default function MeScreen() {
                   onPress={() => setTab(key)}
                   style={styles.tab}>
                   <Icon
-                    size={19}
-                    strokeWidth={tab === key ? 2.2 : 1.7}
-                    color={tab === key ? colors.foreground : colors.mutedForeground}
+                    size={20}
+                    strokeWidth={tab === key ? 2.2 : 1.8}
+                    color={tab === key ? '#ffffff' : colors.foreground}
                   />
                   <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
                   {tab === key ? <View style={styles.tabBar} /> : null}
@@ -765,8 +765,8 @@ const styles = StyleSheet.create({
   },
   tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, marginTop: 22 },
   tab: { flex: 1, height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, position: 'relative' },
-  tabText: { fontSize: 13, color: colors.mutedForeground },
-  tabTextActive: { color: colors.foreground, fontWeight: '700' },
+  tabText: { fontSize: 14, color: colors.foreground },
+  tabTextActive: { color: '#ffffff', fontWeight: '700' },
   tabBar: { position: 'absolute', bottom: -1, left: '22%', width: '56%', height: 2, backgroundColor: colors.foreground },
   tileRow: { gap: 3, paddingHorizontal: 1 },
   tile: { flex: 1, aspectRatio: 1, marginBottom: 3, backgroundColor: colors.accent, overflow: 'hidden' },
