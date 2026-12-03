@@ -245,7 +245,8 @@ export function FollowListSheet({
             ) : null}
           </ScrollView>
 
-          {/* 预览卡固定在弹窗这一层：不进 ScrollView，避免被滚动容器裁掉；渐隐渐显 */}
+          {/* 预览卡固定在弹窗这一层：不进 ScrollView，避免被滚动容器裁掉；渐隐渐显。
+              显示期间始终可接收移入，从 id 移到卡片时不会因经过简介/空白而闪断 */}
           {shown && hoverPos && (hovered ? hoverPos.visible : true) ? (
             <Animated.View
               style={[styles.floatingCard, {
@@ -256,7 +257,7 @@ export function FollowListSheet({
                 const h = e.nativeEvent.layout.height;
                 if (h > 0 && Math.abs(h - hoverH) > 1) setHoverH(h);
               }}
-              pointerEvents={hovered ? 'box-none' : 'none'}>
+              pointerEvents="box-none">
               <UserHoverCard
                 user={list?.find((u) => u.id === shown.user.id) ?? shown.user}
                 followed={Boolean((list?.find((u) => u.id === shown.user.id) ?? shown.user).followed)}
@@ -295,6 +296,7 @@ function Row({
   /* 上报行的真实 y（相对列表内容区），滚动后卡片才不会错位 */
   const wrap = useRef({ y: 0, h: 58 });
   const report = () => onLayout?.({ y: wrap.current.y, h: wrap.current.h });
+  /* 只有头像和 id（名字）会弹出预览卡；简介、关注按钮、行内空白都不触发 */
   const hoverProps =
     Platform.OS === 'web'
       ? { onMouseEnter: () => onHover(true), onMouseLeave: () => onHover(false) }
@@ -306,19 +308,23 @@ function Row({
         const l = e.nativeEvent.layout;
         wrap.current = { y: l.y, h: l.height };
         report();
-      }}
-      {...hoverProps}>
+      }}>
       <View style={styles.row}>
-        <Pressable onPress={onOpen} hitSlop={4}>
+        <Pressable onPress={onOpen} hitSlop={4} {...hoverProps}>
           <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={ROW_AVATAR} />
         </Pressable>
-        <Pressable onPress={onOpen} style={styles.rowBody} hitSlop={2}>
-          <Text style={styles.rowName} numberOfLines={1}>{user.name}</Text>
-          {/* 名字下面只放简介，不显示 @账号（INS 同款：显示真名/简介） */}
-          <Text style={styles.rowMeta} numberOfLines={1}>
-            {user.bio || user.city || user.role || ''}
-          </Text>
-        </Pressable>
+        <View style={styles.rowBody}>
+          {/* 命中区贴合名字文字宽度，不把 id 右侧的空白算进去 */}
+          <Pressable onPress={onOpen} hitSlop={2} style={styles.rowNameHit} {...hoverProps}>
+            <Text style={styles.rowName} numberOfLines={1}>{user.name}</Text>
+          </Pressable>
+          {/* 名字下面只放简介，不显示 @账号（INS 同款：显示真名/简介）；简介只可点、不触发预览卡 */}
+          <Pressable onPress={onOpen} hitSlop={2}>
+            <Text style={styles.rowMeta} numberOfLines={1}>
+              {user.bio || user.city || user.role || ''}
+            </Text>
+          </Pressable>
+        </View>
         <Pressable
           onPress={onToggle}
           disabled={busy}
@@ -379,6 +385,8 @@ const styles = StyleSheet.create({
   /* left 用 ID_LEFT（= id 首字母相对弹窗左边的 x），与首字对齐 */
   floatingCard: { position: 'absolute', zIndex: 80 },
   rowBody: { flex: 1, gap: 3 },
+  /* 只让名字文字本身成为 hover 命中区，右侧空白不触发预览卡 */
+  rowNameHit: { alignSelf: 'flex-start' },
   rowName: { fontSize: 15, fontWeight: '600', color: colors.foreground },
   rowMeta: { fontSize: 13, color: colors.mutedForeground },
   action: {
