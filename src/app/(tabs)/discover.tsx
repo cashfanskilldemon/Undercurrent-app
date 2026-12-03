@@ -166,7 +166,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
 function ArtistRow({ user }: { user: UserProfile }) {
   return (
     <View style={styles.artistRow}>
-      <Avatar name={user.name} hue={user.hue} size={44} />
+      <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={44} />
       <View style={styles.artistMain}>
         <Text style={styles.artistName}>{user.name}</Text>
         <Text style={styles.artistMeta}>@{user.handle} · {user.role ?? '音乐人'} · {user.city ?? ''}</Text>

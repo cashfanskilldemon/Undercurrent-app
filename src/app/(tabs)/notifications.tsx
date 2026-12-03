@@ -121,7 +121,7 @@ export default function NotificationsScreen() {
                 style={[styles.row, !item.read && styles.rowUnread]}>
                 <View>
                   {item.actor ? (
-                    <Avatar name={item.actor.name} hue={item.actor.hue} size={42} />
+                    <Avatar name={item.actor.name} hue={item.actor.hue} avatar={item.actor.avatar} size={42} />
                   ) : (
                     <View style={[styles.systemAvatar, { backgroundColor: colors.accent }]}>
                       <Icon size={20} color={colors.primary} />

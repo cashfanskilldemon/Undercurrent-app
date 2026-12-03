@@ -44,7 +44,7 @@ export function TrackRow({ track }: { track: TrackItem }) {
           {track.title}
         </Text>
         <View style={styles.artistRow}>
-          <Avatar name={track.artist.name} hue={track.artist.hue} size={14} />
+          <Avatar name={track.artist.name} hue={track.artist.hue} avatar={track.artist.avatar} size={14} />
           <Text style={styles.artist} numberOfLines={1}>
             {track.artist.name}
           </Text>

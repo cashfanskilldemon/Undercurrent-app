@@ -35,7 +35,7 @@ const RING_STROKE = 3;
 let ringSeq = 0;
 
 /** Instagram 式「日常动态」头像：彩色渐变圆环 + 内圈留一圈底色间隙 */
-function StoryRing({ name, hue }: { name: string; hue: number }) {
+function StoryRing({ name, hue, avatar }: { name: string; hue: number; avatar?: string | null }) {
   const [gid] = useState(() => `uc-ring-${++ringSeq}`);
   const r = (RING_SIZE - RING_STROKE) / 2;
   return (
@@ -60,7 +60,7 @@ function StoryRing({ name, hue }: { name: string; hue: number }) {
         />
       </Svg>
       <View style={styles.storyInner}>
-        <Avatar name={name} hue={hue} size={RING_AVATAR} />
+        <Avatar name={name} hue={hue} avatar={avatar} size={RING_AVATAR} />
       </View>
     </View>
   );
@@ -189,7 +189,7 @@ export default function HomeScreen() {
                   >
                     {suggested.data.map((u) => (
                       <Pressable key={u.id} onPress={() => router.push('/discover')} style={styles.story}>
-                        <StoryRing name={u.name} hue={u.hue} />
+                        <StoryRing name={u.name} hue={u.hue} avatar={u.avatar} />
                         <Text style={styles.storyName} numberOfLines={1}>{u.name}</Text>
                       </Pressable>
                     ))}

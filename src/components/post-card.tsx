@@ -27,7 +27,7 @@ export function PostCard({ post }: { post: PostItem }) {
 
   return (
     <Pressable onPress={open} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
-      <Avatar name={post.author.name} hue={post.author.hue} size={40} />
+      <Avatar name={post.author.name} hue={post.author.hue} avatar={post.author.avatar} size={40} />
 
       <View style={styles.main}>
         <View style={styles.head}>

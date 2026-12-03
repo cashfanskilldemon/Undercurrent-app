@@ -69,10 +69,13 @@ export function RightRail() {
   }, [clearHoverTimers]);
 
   const meta = useResource<Meta>('/api/meta');
-  // 没有用户推荐接口，取帖子流的前几位不同作者作推荐
+  // 推荐关注：后端按「喜欢的风格 / 艺人」重叠度排序，没兴趣数据时退化为粉丝数
+  const rec = useResource<UserBrief[]>('/api/users/recommended?limit=6');
+  // 后端还没更新时（接口 404）退回旧口径：取帖子流前几位不同作者
   const feed = usePaged<PostItem>('/api/posts', {}, 10);
 
   const people = useMemo(() => {
+    if (rec.data?.length) return rec.data.slice(0, 5);
     const seen = new Set<number>();
     const out: UserBrief[] = [];
     for (const t of feed.items) {
@@ -82,7 +85,7 @@ export function RightRail() {
       if (out.length === 5) break;
     }
     return out;
-  }, [feed.items]);
+  }, [rec.data, feed.items]);
 
   // RN 的 URL polyfill 对 URLSearchParams 支持不全，这里手拼查询串
   const buildSearchUrl = (q: string, c: AdvancedCriteria) => {
@@ -157,7 +160,7 @@ export function RightRail() {
       </View>
 
       <Text style={styles.title}>推荐关注</Text>
-      {feed.loading && !people.length ? (
+      {(rec.loading || feed.loading) && !people.length ? (
         <Text style={styles.hint}>加载中…</Text>
       ) : null}
       {people.map((p) => {
@@ -172,7 +175,7 @@ export function RightRail() {
             key={p.id}
             style={[styles.personWrap, hoveredId === p.id && styles.personWrapHovered]}>
             <View style={styles.person}>
-              <Avatar name={p.name} hue={p.hue} size={44} />
+              <Avatar name={p.name} hue={p.hue} avatar={p.avatar} size={44} />
               <View style={styles.personBody}>
                 <View style={styles.personNameRow}>
                   <Text
@@ -341,7 +344,7 @@ function HoverCard({
             </Text>
           </View>
         </View>
-        <Avatar name={demoName(person)} hue={person.hue} size={62} />
+        <Avatar name={demoName(person)} hue={person.hue} avatar={person.avatar} size={62} />
       </View>
       <View style={styles.hoverActions}>
         <Pressable

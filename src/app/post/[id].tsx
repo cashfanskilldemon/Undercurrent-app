@@ -73,7 +73,7 @@ function PostBody({ post }: { post: PostDetail }) {
   return (
     <View style={styles.body}>
       <View style={styles.authorRow}>
-        <Avatar name={post.author.name} hue={post.author.hue} size={44} />
+        <Avatar name={post.author.name} hue={post.author.hue} avatar={post.author.avatar} size={44} />
         <View style={styles.authorMain}>
           <View style={styles.nameRow}>
             <Text style={styles.name}>{post.author.name}</Text>
@@ -146,7 +146,7 @@ function PostBody({ post }: { post: PostDetail }) {
 function ReplyRow({ reply }: { reply: Reply }) {
   return (
     <View style={styles.reply}>
-      <Avatar name={reply.author.name} hue={reply.author.hue} size={32} />
+      <Avatar name={reply.author.name} hue={reply.author.hue} avatar={reply.author.avatar} size={32} />
       <View style={{ flex: 1 }}>
         <View style={styles.nameRow}>
           <Text style={styles.replyName}>{reply.author.name}</Text>
