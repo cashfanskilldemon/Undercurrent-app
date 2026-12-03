@@ -159,12 +159,13 @@ export function FollowListSheet({
             <View
               style={[
                 styles.floatingCard,
-                {
-                  top: Math.max(
-                    16,
-                    Math.min(92 + hovered.index * 56, cardH - hoverH - 16),
-                  ),
-                },
+                (() => {
+                  /* 行顶部：header 52 + 搜索 38 + 列表上边距约 8，行高 58 */
+                  const rowTop = 98 + hovered.index * 58 - 8;
+                  const fitsDown = rowTop + hoverH <= cardH - 16;
+                  /* 下方放得下就向下展开，放不下就向上（贴在行上方），两种情况都不出框 */
+                  return { top: fitsDown ? rowTop : Math.max(16, rowTop + 58 - hoverH) };
+                })(),
               ]}
               pointerEvents="box-none">
               <UserHoverCard
@@ -271,7 +272,8 @@ const styles = StyleSheet.create({
   },
   rowWrap: { position: 'relative' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 6 },
-  floatingCard: { position: 'absolute', right: 8, zIndex: 80 },
+  /* 卡片贴着头像右侧展开（头像 42 + 间距 + 名字缩进），不再右对齐弹窗边 */
+  floatingCard: { position: 'absolute', left: 84, zIndex: 80 },
   rowBody: { flex: 1, gap: 2 },
   rowName: { fontSize: 13.5, fontWeight: '600', color: colors.foreground },
   rowMeta: { fontSize: 12, color: colors.mutedForeground },
