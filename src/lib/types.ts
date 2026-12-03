@@ -13,6 +13,8 @@ export interface UserBrief {
   bio?: string | null;
   verified?: boolean;
   followers?: number;
+  /** 关注数：预览卡统计三列用，后端 UserProfileVO 有返回 */
+  following?: number;
 }
 
 export interface TrackBrief {

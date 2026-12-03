@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Search, UserRoundPlus, X } from 'lucide-react-native';
 
 import { Avatar } from '@/components/avatar';
@@ -46,10 +46,12 @@ export function FollowListSheet({
   const fade = useRef(new Animated.Value(0)).current;
   const animRef = useRef<Animated.CompositeAnimation | null>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 悬停延迟：指针在头像 / id 上停留 200ms 才渐显预览框 */
+  const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 弹窗实际高度：预览卡的 top 要按它夹住，保证整张卡都在框内 */
-  const [cardH, setCardH] = useState(720);
-  /** 预览卡实测高度（没发过内容的用户没有缩略区，卡片会矮一截） */
-  const [hoverH, setHoverH] = useState(260);
+  const [cardH, setCardH] = useState(820);
+  /** 预览卡实测高度（INS 布局加大后的兜底值，onLayout 会覆盖） */
+  const [hoverH, setHoverH] = useState(316);
   /** 各行的真实 y/h（相对列表内容区），滚动后据此定位，不能用行号硬算 */
   const rowGeom = useRef<Record<number, { y: number; h: number }>>({});
   /** 列表滚动偏移：不能再按 index 估算行位置，否则一滚动卡片就飘出弹窗 */
@@ -61,6 +63,28 @@ export function FollowListSheet({
   const onRowLayout = (id: number, g: { y: number; h: number }) => {
     rowGeom.current[id] = g;
     if (hoveredRef.current?.user.id === id) forceTick((n) => n + 1);
+  };
+
+  const clearEnterTimer = () => {
+    if (enterTimer.current) { clearTimeout(enterTimer.current); enterTimer.current = null; }
+  };
+  /** 只在头像 / id 上停留满 200ms 才触发渐显，路过不弹 */
+  const scheduleHover = (state: HoverState) => {
+    clearEnterTimer();
+    enterTimer.current = setTimeout(() => {
+      enterTimer.current = null;
+      setHovered(state);
+    }, 200);
+  };
+  /** 离开 id、滚动、离开卡片：立刻取消未触发的延迟并收起 */
+  const cancelHover = () => {
+    clearEnterTimer();
+    setHovered(null);
+  };
+  /** 从 id 移到已显示的预览卡：立即恢复，不再等 200ms，否则会闪断 */
+  const resumeHover = (state: HoverState) => {
+    clearEnterTimer();
+    setHovered(state);
   };
 
   /** 点名字 / 头像 / 卡片进对方主页 */
@@ -93,6 +117,7 @@ export function FollowListSheet({
   /* 弹窗卸载时清掉未播完的动画与定时器 */
   useEffect(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    if (enterTimer.current) clearTimeout(enterTimer.current);
     animRef.current?.stop();
   }, []);
 
@@ -194,8 +219,8 @@ export function FollowListSheet({
             scrollEventThrottle={16}
             onScroll={(e) => {
               scrollY.current = e.nativeEvent.contentOffset.y;
-              /* 滚动即收起预览卡，避免每帧重算位置；停稳后重新悬停即可 */
-              if (hoveredRef.current) setHovered(null);
+              /* 滚动即收起预览卡（含还没触发的 200ms 延迟），避免每帧重算位置 */
+              if (hoveredRef.current || enterTimer.current) cancelHover();
             }}>
             {list === null ? (
               <View style={styles.loading}>
@@ -221,7 +246,7 @@ export function FollowListSheet({
                 busy={busy === u.id}
                 onOpen={() => openUser(u)}
                 hovered={hovered?.user.id === u.id}
-                onHover={(v) => setHovered(v ? { user: u, index: i } : null)}
+                onHover={(v) => (v ? scheduleHover({ user: u, index: i }) : cancelHover())}
                 onLayout={(g) => onRowLayout(u.id, g)}
               />
             ))}
@@ -237,7 +262,7 @@ export function FollowListSheet({
                     busy={busy === u.id}
                     onOpen={() => openUser(u)}
                     hovered={hovered?.user.id === u.id}
-                    onHover={(v) => setHovered(v ? { user: u, index: i } : null)}
+                    onHover={(v) => (v ? scheduleHover({ user: u, index: i }) : cancelHover())}
                     onLayout={(g) => onRowLayout(u.id, g)}
                   />
                 ))}
@@ -263,8 +288,9 @@ export function FollowListSheet({
                 followed={Boolean((list?.find((u) => u.id === shown.user.id) ?? shown.user).followed)}
                 onToggleFollow={() => toggleFollow(shown.user)}
                 onOpen={() => openUser(shown.user)}
-                onEnter={() => setHovered(shown)}
-                onLeave={() => setHovered(null)}
+                onEnter={() => resumeHover(shown)}
+                onLeave={cancelHover}
+                onMessage={() => Alert.alert('消息', '私信功能还没接，先占个位')}
                 onHeight={setHoverH}
               />
             </Animated.View>
@@ -318,12 +344,10 @@ function Row({
           <Pressable onPress={onOpen} hitSlop={2} style={styles.rowNameHit} {...hoverProps}>
             <Text style={styles.rowName} numberOfLines={1}>{user.name}</Text>
           </Pressable>
-          {/* 名字下面只放简介，不显示 @账号（INS 同款：显示真名/简介）；简介只可点、不触发预览卡 */}
-          <Pressable onPress={onOpen} hitSlop={2}>
-            <Text style={styles.rowMeta} numberOfLines={1}>
-              {user.bio || user.city || user.role || ''}
-            </Text>
-          </Pressable>
+          {/* 名字下面只放简介，不显示 @账号；简介、行内空白均不可点进主页 */}
+          <Text style={styles.rowMeta} numberOfLines={1}>
+            {user.bio || user.city || user.role || ''}
+          </Text>
         </View>
         <Pressable
           onPress={onToggle}
@@ -349,7 +373,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.62)', padding: 20,
   },
   card: {
-    width: 520, maxWidth: '100%', height: 720, maxHeight: '90%',
+    /* 参照 INS 关注弹窗（约 562×848）加大，给 380 宽预览卡留足上下空间 */
+    width: 560, maxWidth: '100%', height: 820, maxHeight: '90%',
     borderRadius: 20, backgroundColor: colors.elevated, overflow: 'hidden',
     ...(Platform.OS === 'web' ? ({ boxShadow: '0 24px 64px rgba(0,0,0,0.55)' } as any) : null),
   },
