@@ -52,6 +52,8 @@ export function formatPrice(price?: number | null): string {
 export function assetUrl(file?: string | null): string | null {
   if (!file) return null;
   if (/^https?:\/\//i.test(file)) return file;
+  // 后端静态资源（/post-images、/post-videos、/avatars、/stickers…）已经是完整路径，别再套 /img/
+  if (file.startsWith('/')) return file;
   return `/img/${file}`;
 }
 

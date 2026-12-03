@@ -9,11 +9,12 @@ import {
   Link2,
   MessageCircle,
   Pencil,
+  Play,
   Plus,
   Share2,
   Trash2,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { createElement, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -47,8 +48,12 @@ type ProfileTab = 'posts' | 'tracks' | 'saved';
 type Tile = {
   key: string;
   image: string | null;
+  /** 视频帖：网格里用静音 video 出首帧 + 播放角标 */
+  video: string | null;
   hue: number;
   glyph: string;
+  /** 纯文字帖的正文，网格里直接显示摘要，比单个首字好认 */
+  text?: string;
   likes: number;
   comments: number;
   onPress: () => void;
@@ -57,18 +62,41 @@ type Tile = {
 function imageUri(file?: string | null): string | null {
   const u = assetUrl(file);
   if (!u) return null;
-  return Platform.OS === 'web' ? u : `${API_BASE}${u}`;
+  // /img/… 是前端 public 里的资源，直接用相对路径；后端静态目录（/post-images、/avatars…）要拼 API_BASE
+  if (u.startsWith('/img/')) return u;
+  return u.startsWith('http') ? u : `${API_BASE}${u}`;
 }
 
 function GridTile({ tile, index }: { tile: Tile; index: number }) {
   const [failed, setFailed] = useState(false);
   const showImage = tile.image && !failed;
+  const showVideo = Boolean(tile.video) && !showImage;
   return (
     <Pressable
       testID="profile-tile"
       onPress={tile.onPress}
       style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
-      {showImage ? (
+      {showVideo ? (
+        Platform.OS === 'web' ? (
+          <View style={[StyleSheet.absoluteFill, styles.videoBox]}>
+            {createElement('video', {
+              /* #t=0.5 让浏览器渲染第 0.5 秒的画面当封面，不然只有黑屏 */
+              src: `${tile.video}#t=0.5`,
+              muted: true,
+              playsInline: true,
+              preload: 'auto',
+              style: { width: '100%', height: '100%', objectFit: 'cover' } as any,
+            })}
+            <View style={styles.videoBadge}>
+              <Play size={13} color="#fff" strokeWidth={0} fill="#fff" />
+            </View>
+          </View>
+        ) : (
+          <View style={[StyleSheet.absoluteFill, styles.videoBox, styles.tileFallback]}>
+            <Play size={24} color="#fff" strokeWidth={0} fill="#fff" />
+          </View>
+        )
+      ) : showImage ? (
         <Image
           source={{ uri: tile.image! }}
           style={StyleSheet.absoluteFill}
@@ -82,7 +110,15 @@ function GridTile({ tile, index }: { tile: Tile; index: number }) {
             styles.tileFallback,
             { backgroundColor: hueColor(tile.hue, 32, 22 + (index % 4) * 5) },
           ]}>
-          <Text style={[styles.tileGlyph, { color: hueText(tile.hue) }]}>{tile.glyph.slice(0, 1)}</Text>
+          {tile.text ? (
+            <Text style={styles.tileText} numberOfLines={4}>
+              {tile.text}
+            </Text>
+          ) : (
+            <Text style={[styles.tileGlyph, { color: hueText(tile.hue) }]}>
+              {tile.glyph.slice(0, 1)}
+            </Text>
+          )}
         </View>
       )}
       {Platform.OS === 'web' ? (
@@ -536,6 +572,7 @@ export default function MeScreen() {
     tiles = myTracks.map((t, i) => ({
       key: `track-${t.id}`,
       image: imageUri(t.cover),
+      video: null,
       hue: t.artist?.hue ?? 122,
       glyph: t.title || '作',
       likes: t.likes,
@@ -547,8 +584,10 @@ export default function MeScreen() {
     tiles = source.map((t) => ({
       key: `${tab}-${t.id}`,
       image: imageUri(t.image || t.images?.[0] || t.attachment?.track?.cover),
+      video: imageUri(t.videos?.[0]),
       hue: t.author.hue,
       glyph: t.body || '贴',
+      text: t.body?.trim() || undefined,
       likes: t.likes,
       comments: t.repliesCount,
       onPress: () => router.push(`/post/${t.id}`),
@@ -773,6 +812,15 @@ const styles = StyleSheet.create({
   tilePressed: { opacity: 0.75 },
   tileFallback: { alignItems: 'center', justifyContent: 'center' },
   tileGlyph: { fontSize: 42, fontWeight: '700' },
+  tileText: {
+    fontSize: 13, lineHeight: 19, paddingHorizontal: 14, textAlign: 'center',
+    color: 'rgba(255,255,255,0.92)',
+  },
+  videoBox: { backgroundColor: '#000', overflow: 'hidden' },
+  videoBadge: {
+    position: 'absolute', right: 8, top: 8, width: 22, height: 22, borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
+  },
   tileOverlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.42)',
