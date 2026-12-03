@@ -162,8 +162,8 @@ export function FollowListSheet({
                 (() => {
                   /* 行顶部：header 52 + 搜索 38 + 列表上边距约 8，行高 58 */
                   const rowTop = 98 + hovered.index * 58;
-                  /* 和推荐关注那列一致：卡片贴在 id 文本下沿展开 */
-                  const below = rowTop + 40;
+                  /* 和推荐关注那列一致：卡片贴在 id 文本下沿展开（行高 58，名字约在 12~34） */
+                  const below = rowTop + 44;
                   const fitsDown = below + hoverH <= cardH - 12;
                   /* 下方放得下就在 id 下方，放不下就翻到 id 上方（贴行顶），都不出框 */
                   return { top: fitsDown ? below : Math.max(12, rowTop - hoverH - 6) };
