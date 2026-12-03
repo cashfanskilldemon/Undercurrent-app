@@ -161,10 +161,12 @@ export function FollowListSheet({
                 styles.floatingCard,
                 (() => {
                   /* 行顶部：header 52 + 搜索 38 + 列表上边距约 8，行高 58 */
-                  const rowTop = 98 + hovered.index * 58 - 8;
-                  const fitsDown = rowTop + hoverH <= cardH - 16;
-                  /* 下方放得下就向下展开，放不下就向上（贴在行上方），两种情况都不出框 */
-                  return { top: fitsDown ? rowTop : Math.max(16, rowTop + 58 - hoverH) };
+                  const rowTop = 98 + hovered.index * 58;
+                  /* 和推荐关注那列一致：卡片贴在 id 文本下沿展开 */
+                  const below = rowTop + 40;
+                  const fitsDown = below + hoverH <= cardH - 12;
+                  /* 下方放得下就在 id 下方，放不下就翻到 id 上方（贴行顶），都不出框 */
+                  return { top: fitsDown ? below : Math.max(12, rowTop - hoverH - 6) };
                 })(),
               ]}
               pointerEvents="box-none">
