@@ -63,7 +63,8 @@ export function PostGridTile({ post, onPress }: { post: PostItem; onPress: () =>
 }
 
 const styles = StyleSheet.create({
-  tile: { flex: 1, aspectRatio: 1, backgroundColor: colors.accent, overflow: 'hidden' },
+  /* aspectRatio 1 方形 + marginBottom 2：行距=列距（2px），INS 网格同款 */
+  tile: { flex: 1, aspectRatio: 1, marginBottom: 2, backgroundColor: colors.accent, overflow: 'hidden' },
   pressed: { opacity: 0.85 },
   center: { alignItems: 'center', justifyContent: 'center' },
   videoBox: { backgroundColor: '#000', overflow: 'hidden' },

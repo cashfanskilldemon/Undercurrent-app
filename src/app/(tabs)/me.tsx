@@ -629,7 +629,7 @@ export default function MeScreen() {
                       {me?.name ?? `用户 #${userId}`}
                     </Text>
                     {me?.verified ? (
-                      <BadgeCheck size={22} color={colors.primary} strokeWidth={2} />
+                      <BadgeCheck size={22} color="#3897f0" strokeWidth={2} />
                     ) : null}
                   </View>
                   <Text style={styles.handle}>@{me?.handle ?? ''}</Text>
@@ -720,7 +720,7 @@ export default function MeScreen() {
                     {profile.error ?? posts.error ?? tracks.error ?? '加载失败'}
                   </Text>
                 ) : profile.loading || posts.loading || tracks.loading ? (
-                  <ActivityIndicator color={colors.primary} />
+                  <ActivityIndicator color={colors.mutedForeground} />
                 ) : (
                   <Text style={styles.emptyText}>
                     {tab === 'posts' ? '还没有发过帖子' : tab === 'tracks' ? '还没有上传作品' : '还没有收藏帖子'}
@@ -780,7 +780,7 @@ const styles = StyleSheet.create({
   bio: { marginTop: 14, fontSize: 16, lineHeight: 24, color: colors.strong },
   roleCity: { marginTop: 6, fontSize: 14, color: colors.mutedForeground },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
-  linkText: { fontSize: 14, color: colors.primary },
+  linkText: { fontSize: 14, color: colors.foreground },
   actions: { flexDirection: 'row', gap: 10, marginTop: 24, width: '100%', maxWidth: 660 },
   actionBtn: {
     flex: 1,
@@ -801,7 +801,7 @@ const styles = StyleSheet.create({
     padding: 3,
     borderRadius: 999,
     borderWidth: 2,
-    borderColor: colors.primary,
+    borderColor: colors.foreground,
   },
   highlightNew: {
     width: 76,

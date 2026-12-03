@@ -420,5 +420,5 @@ const styles = StyleSheet.create({
   },
   actionOn: { backgroundColor: colors.accent },
   actionText: { fontSize: 13.5, fontWeight: '700', color: colors.background },
-  actionTextOn: { color: colors.mutedForeground },
+  actionTextOn: { color: colors.strong },
 });
