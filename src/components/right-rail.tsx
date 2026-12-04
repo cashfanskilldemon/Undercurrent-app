@@ -175,7 +175,7 @@ export function RightRail() {
             key={p.id}
             style={[styles.personWrap, hoveredId === p.id && styles.personWrapHovered]}>
             <View style={styles.person}>
-              <Avatar name={p.name} hue={p.hue} avatar={p.avatar} size={44} />
+              <Avatar name={p.name} hue={p.hue} avatar={p.avatar} size={52} />
               <View style={styles.personBody}>
                 <View style={styles.personNameRow}>
                   <Text
@@ -344,7 +344,7 @@ function HoverCard({
             </Text>
           </View>
         </View>
-        <Avatar name={demoName(person)} hue={person.hue} avatar={person.avatar} size={62} />
+        <Avatar name={demoName(person)} hue={person.hue} avatar={person.avatar} size={68} />
       </View>
       <View style={styles.hoverActions}>
         <Pressable
@@ -378,8 +378,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 40,
-    paddingHorizontal: 12,
+    height: 44,
+    paddingHorizontal: 14,
     borderRadius: radius.full,
     backgroundColor: colors.input,
   },
@@ -391,28 +391,28 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     padding: 0,
-    fontSize: 14,
+    fontSize: 15,
     color: colors.foreground,
   },
-  title: { ...type.label, color: colors.foreground, fontSize: 16, fontWeight: '700', marginBottom: 10 },
+  title: { ...type.label, color: colors.foreground, fontSize: 18, fontWeight: '700', marginBottom: 12 },
   hint: { ...type.small, color: colors.mutedForeground, fontSize: 12, paddingVertical: 6 },
   /** 悬停整行（含卡片）作为定位与事件容器；悬停时抬高层级，避免卡片被后续行盖住 */
   personWrap: { position: 'relative', zIndex: 2 },
   personWrapHovered: { zIndex: 100 },
   /** 头像与名称/账号顶部对齐（参照 Threads），不随简介多行而垂直居中 */
-  person: { flexDirection: 'row', gap: 12, paddingVertical: 10, alignItems: 'flex-start' },
+  person: { flexDirection: 'row', gap: 14, paddingVertical: 12, alignItems: 'flex-start' },
   /** 文字列：占满剩余宽度，名称行与下方各行按 Threads 的行距自然堆叠 */
   personBody: { flex: 1, minWidth: 0 },
-  personNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  personName: { ...type.label, color: colors.foreground, fontSize: 15, fontWeight: '700', lineHeight: 19, flexShrink: 1 },
-  personHandle: { ...type.small, color: colors.mutedForeground, fontSize: 13, lineHeight: 17, marginTop: 1 },
+  personNameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  personName: { ...type.label, color: colors.foreground, fontSize: 16, fontWeight: '700', lineHeight: 21, flexShrink: 1 },
+  personHandle: { ...type.small, color: colors.mutedForeground, fontSize: 14, lineHeight: 19, marginTop: 1 },
   /** 列表行简介：最多三行，比名字小一号（参照 Threads 推荐关注） */
-  personBio: { ...type.small, color: colors.foreground, fontSize: 13.5, lineHeight: 19, marginTop: 6 },
-  personMeta: { ...type.caption, color: colors.mutedForeground, fontSize: 13, lineHeight: 17, marginTop: 6 },
+  personBio: { ...type.small, color: colors.foreground, fontSize: 15, lineHeight: 21, marginTop: 7 },
+  personMeta: { ...type.caption, color: colors.mutedForeground, fontSize: 14, lineHeight: 19, marginTop: 7 },
   followBtn: {
-    minWidth: 62,
-    paddingHorizontal: 12,
-    height: 30,
+    minWidth: 70,
+    paddingHorizontal: 14,
+    height: 34,
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderStrong,
@@ -420,18 +420,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   followBtnOn: { backgroundColor: colors.elevated, borderColor: colors.border },
-  followText: { ...type.small, color: colors.foreground, fontSize: 13, fontWeight: '600' },
+  followText: { ...type.small, color: colors.foreground, fontSize: 14, fontWeight: '600' },
   followTextOn: { color: colors.mutedForeground, fontWeight: '400' },
 
   /** 悬停 ID 卡片：从名字下方展开（盖住 handle/粉丝数行），右侧留白避免贴边 */
   hoverCard: {
     position: 'absolute',
-    /** 行内上内边距 10 + 名称行高 19，卡片贴在名字下沿展开 */
-    top: 28,
+    /** 行内上内边距 12 + 名称行高 21，卡片贴在名字下沿展开 */
+    top: 32,
     /** 栏 paddingRight 加大后，卡片 right 相应减小以保持离页面右边不变 */
     right: -2,
-    width: 340,
-    padding: 22,
+    width: 368,
+    padding: 24,
     borderRadius: 16,
     backgroundColor: colors.card,
     borderWidth: StyleSheet.hairlineWidth,
@@ -439,21 +439,21 @@ const styles = StyleSheet.create({
     gap: 18,
     zIndex: 10,
   },
-  hoverTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  hoverTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 15 },
   /** 名字/handle/简介/粉丝数之间留白，卡片更高更舒展 */
-  hoverInfo: { flex: 1, gap: 10, paddingTop: 2 },
+  hoverInfo: { flex: 1, gap: 11, paddingTop: 2 },
   hoverNameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  hoverName: { fontSize: 17, fontWeight: '700', color: colors.strong },
-  hoverHandle: { fontSize: 13, color: colors.mutedForeground },
+  hoverName: { fontSize: 18, fontWeight: '700', color: colors.strong },
+  hoverHandle: { fontSize: 14, color: colors.mutedForeground },
   /** 简介不限制行数，卡片高度随内容自适应 */
-  hoverBio: { fontSize: 13, color: colors.foreground, lineHeight: 19, marginTop: 4, flexShrink: 1 },
+  hoverBio: { fontSize: 14, color: colors.foreground, lineHeight: 20, marginTop: 4, flexShrink: 1 },
   hoverFollowers: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
-  hoverMeta: { fontSize: 13, color: colors.mutedForeground },
+  hoverMeta: { fontSize: 14, color: colors.mutedForeground },
   hoverActions: { flexDirection: 'row', gap: 8 },
   /** 黑白风按钮：关注黑底白字、发消息白底黑字，不随主题 */
   hoverFollow: {
     flex: 1,
-    height: 34,
+    height: 38,
     borderRadius: radius.full,
     backgroundColor: colors.hoverFollowBg,
     borderWidth: StyleSheet.hairlineWidth,
@@ -465,11 +465,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.hoverFollowOnBg,
     borderColor: colors.hoverFollowOnBorder,
   },
-  hoverFollowText: { fontSize: 12, fontWeight: '700', color: colors.hoverFollowFg },
+  hoverFollowText: { fontSize: 13, fontWeight: '700', color: colors.hoverFollowFg },
   hoverFollowTextOn: { color: colors.hoverFollowOnFg },
   hoverMessage: {
     flex: 1,
-    height: 34,
+    height: 38,
     borderRadius: radius.full,
     backgroundColor: colors.hoverMessageBg,
     borderWidth: StyleSheet.hairlineWidth,
@@ -477,7 +477,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hoverMessageText: { fontSize: 12, fontWeight: '600', color: colors.hoverMessageFg },
+  hoverMessageText: { fontSize: 13, fontWeight: '600', color: colors.hoverMessageFg },
   /** 底部版权信息（参照 Threads）：贴到右栏底部（marginTop auto），两行灰字居中 */
   footer: {
     marginTop: 'auto',
