@@ -1,8 +1,9 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Bell, ChevronLeft, ChevronRight, ImagePlus, Music2, Search, Tags } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, ImagePlus, Music2, Tags } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,13 +18,12 @@ import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Avatar } from '@/components/avatar';
 import { PostCard } from '@/components/post-card';
 import { EmptyView, ErrorView, FootLoading } from '@/components/feedback';
-import { colors, radius, space, type } from '@/constants/theme';
+import { colors, radius, space } from '@/constants/theme';
 import { useComposer } from '@/lib/composer';
 import type { PostItem, UserProfile } from '@/lib/types';
 import { useRefreshSeq } from '@/lib/refresh';
 import { usePaged, useResource } from '@/lib/use-paged';
 import { useBreakpoint } from '@/lib/use-breakpoint';
-import { useUnreadCount } from '@/lib/unread';
 
 type FeedTab = 'for-you' | 'following';
 
@@ -71,7 +71,6 @@ export default function HomeScreen() {
   const router = useRouter();
   const { wide } = useBreakpoint();
   const { openComposer } = useComposer();
-  const unread = useUnreadCount();
   const [tab, setTab] = useState<FeedTab>('for-you');
 
   // 日常动态横滑：记录滚动位置/视口与内容宽度，决定箭头显示与点击滚动量
@@ -107,30 +106,13 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.header, { paddingTop: wide ? 20 : insets.top + 10 }]}>
-        <View>
-          <Text style={styles.title}>首页</Text>
-          <Text style={styles.subtitle}>地下嘻哈 × 电子音乐</Text>
-        </View>
-        {!wide && (
-          <View style={styles.headerActions}>
-            <Pressable onPress={() => router.push('/discover')} hitSlop={8}>
-              <Search size={21} color={colors.foreground} />
-            </Pressable>
-            <Pressable onPress={() => router.push('/notifications')} hitSlop={8}>
-              <Bell size={21} color={colors.foreground} />
-              {unread > 0 && <View style={styles.dot} />}
-            </Pressable>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.tabs}>
-        <Pressable onPress={() => setTab('for-you')} style={styles.tab}>
+      {/* 顶部双 Tab：左侧推荐、右侧关注（去掉标题与副标题） */}
+      <View style={[styles.tabs, { paddingTop: wide ? 8 : insets.top + 4 }]}>
+        <Pressable testID="home-tab" onPress={() => setTab('for-you')} style={styles.tab}>
           <Text style={[styles.tabText, tab === 'for-you' && styles.tabActive]}>推荐</Text>
           {tab === 'for-you' && <View style={styles.tabBar} />}
         </Pressable>
-        <Pressable onPress={() => setTab('following')} style={styles.tab}>
+        <Pressable testID="home-tab" onPress={() => setTab('following')} style={styles.tab}>
           <Text style={[styles.tabText, tab === 'following' && styles.tabActive]}>关注</Text>
           {tab === 'following' && <View style={styles.tabBar} />}
         </Pressable>
@@ -239,22 +221,22 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  header: {
+  tabs: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
-  title: { ...type.display, color: colors.foreground, letterSpacing: 1.2 },
-  subtitle: { fontSize: 12, color: colors.mutedForeground, marginTop: 2 },
-  headerActions: { flexDirection: 'row', gap: 16 },
-  dot: { position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.destructive },
-  tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingHorizontal: space.lg },
-  tab: { width: 72, alignItems: 'center', paddingVertical: 12 },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    position: 'relative',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
   tabText: { fontSize: 15, fontWeight: '600', color: colors.mutedForeground },
-  tabActive: { color: colors.foreground },
-  tabBar: { position: 'absolute', bottom: -1, width: 40, height: 2, backgroundColor: colors.primary, borderRadius: 1 },
+  tabActive: { color: colors.strong },
+  tabBar: { position: 'absolute', bottom: 0, width: 52, height: 2, backgroundColor: colors.primary, borderRadius: 1 },
   composer: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: space.lg, marginBottom: 6 },
   composerPrompt: { flex: 1, height: 38, borderRadius: radius.full, borderWidth: 1, borderColor: colors.borderStrong, paddingHorizontal: 14, justifyContent: 'center' },
   composerText: { fontSize: 14, color: colors.mutedForeground },

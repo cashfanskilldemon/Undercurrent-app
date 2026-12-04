@@ -1,7 +1,7 @@
-import { createElement, useEffect, useRef, useState } from 'react';
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
-import { Animated, Image as RNImage, Platform, StyleSheet, View } from 'react-native';
-import { Play } from 'lucide-react-native';
+import { createElement, useCallback, useEffect, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
+import { Image as RNImage, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronLeft, ChevronRight, Play, X } from 'lucide-react-native';
 
 import { colors } from '@/constants/theme';
 import { API_BASE } from '@/lib/api';
@@ -9,35 +9,54 @@ import type { PostItem } from '@/lib/types';
 
 type MediaPost = Pick<PostItem, 'image' | 'images' | 'videos'>;
 
+const STRIP_GAP = 8;
+/** 3+ 图条带统一卡片宽高比（高度不变，宽度略窄于 1:1 方便露出第 3 张） */
+const STRIP_CARD_RATIO = 0.88;
+const TRANSITION_SLIDE = 'transform 400ms cubic-bezier(0.22, 1, 0.36, 1)';
+const TRANSITION_BOUNCE = 'transform 380ms cubic-bezier(0.22, 1.18, 0.36, 1)';
+
+const toAbsUri = (path: string) => (path.startsWith('http') ? path : `${API_BASE}${path}`);
+
 /**
- * 帖子媒体区：Web 端 2 张及以上用横向拖动条带（高度与原 2 图网格一致），单图整幅；视频照旧。
- * 原生端维持原来的 1/2/3+ 图网格（RNW 条带依赖鼠标拖动，原生沿用系统手势）。
+ * 帖子媒体区：参照 Threads 样式与交互。
+ * - Web 端 2 张及以上用横向条带（限高 ~240–260px，每张独立圆角与细描边，>=3 张第 3 张露头）
+ * - 支持跟手拖动（跨出容器仍可拖）、惯性滑行、超界橡皮筋回弹、悬停翻页箭头、触控板横滑及点击放大预览
+ * - 原生端维持 1/2/3+ 图网格
  */
 export function PostMedia({ post }: { post: MediaPost }) {
-  const images = post.images?.length ? post.images.slice(0, 9) : post.image ? [post.image] : [];
+  const rawImages = post.images?.length ? post.images.slice(0, 9) : post.image ? [post.image] : [];
+  const imageUris = rawImages.map(toAbsUri);
   const videos = post.videos ?? [];
-  if (!images.length && !videos.length) return null;
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
-  const useStrip = Platform.OS === 'web' && images.length >= 2;
+  if (!imageUris.length && !videos.length) return null;
+
+  const isWeb = Platform.OS === 'web';
+  const useStrip = isWeb && imageUris.length >= 2;
 
   return (
     <>
-      {images.length ? (
+      {imageUris.length ? (
         useStrip ? (
-          <MediaStrip uris={images.map((img) => (img.startsWith('http') ? img : `${API_BASE}${img}`))} />
+          <MediaStrip uris={imageUris} onOpen={setLightboxIdx} />
+        ) : imageUris.length === 1 && isWeb ? (
+          <SingleWebImage uri={imageUris[0]} onOpen={() => setLightboxIdx(0)} />
         ) : (
           <View style={styles.grid}>
-            {images.map((img) => (
-              <RNImage
-                key={img}
-                source={{ uri: img.startsWith('http') ? img : `${API_BASE}${img}` }}
+            {imageUris.map((uri, i) => (
+              <Pressable
+                key={uri}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  setLightboxIdx(i);
+                }}
                 style={[
                   styles.cell,
-                  images.length === 1 && styles.cellSingle,
-                  images.length === 2 && styles.cellHalf,
-                ]}
-                resizeMode="cover"
-              />
+                  imageUris.length === 1 && styles.cellSingle,
+                  imageUris.length === 2 && styles.cellHalf,
+                ]}>
+                <RNImage source={{ uri }} style={styles.nativeImg} resizeMode="cover" />
+              </Pressable>
             ))}
           </View>
         )
@@ -46,15 +65,18 @@ export function PostMedia({ post }: { post: MediaPost }) {
       {videos.length ? (
         <View style={styles.grid}>
           {videos.map((v) => {
-            const uri = v.startsWith('http') ? v : `${API_BASE}${v}`;
+            const uri = toAbsUri(v);
             return (
               <View key={v} style={[styles.cell, videos.length === 1 && styles.cellSingle]}>
-                {Platform.OS === 'web' ? (
+                {isWeb ? (
                   createElement('video', {
                     src: uri,
                     controls: true,
                     playsInline: true,
                     preload: 'metadata',
+                    onPointerDown: (e: ReactMouseEvent) => e.stopPropagation(),
+                    onPointerUp: (e: ReactMouseEvent) => e.stopPropagation(),
+                    onClick: (e: ReactMouseEvent) => e.stopPropagation(),
                     style: {
                       width: '100%',
                       height: '100%',
@@ -72,109 +94,517 @@ export function PostMedia({ post }: { post: MediaPost }) {
           })}
         </View>
       ) : null}
+
+      <MediaLightbox uris={imageUris} index={lightboxIdx} onChange={setLightboxIdx} />
     </>
   );
 }
 
-/** Web 端多图条带：高度锁在与 2 图网格相同（宽 ÷ 2.03）。跟手拖动 + 超界阻尼 + 松手回弹；拖过再松手不算点击 */
-function MediaStrip({ uris }: { uris: string[] }) {
-  const [boxW, setBoxW] = useState(0);
-  const offset = useRef(new Animated.Value(0)).current;
-  /** Animated.Value 的实时数值（addListener 同步），mousedown 时取它当起点 */
-  const off = useRef(0);
-  const drag = useRef({ down: false, startX: 0, startOff: 0, moved: false });
-
-  useEffect(() => {
-    const id = offset.addListener((v) => { off.current = v.value; });
-    return () => offset.removeListener(id);
-  }, [offset]);
-
-  /** 图片 1:1、高 = 容器宽 ÷ 2.03，可位移的最大距离 */
-  const cell = boxW / 2.03;
-  const maxOff = Math.max(0, uris.length * cell + (uris.length - 1) * 4 - boxW);
-  /** 拉出边界按 0.3 阻尼跟随，松手后 spring 弹回，有橡皮筋手感 */
-  const rubber = (raw: number) =>
-    raw < 0 ? raw * 0.3 : raw > maxOff ? maxOff + (raw - maxOff) * 0.3 : raw;
-
-  const settle = () => {
-    const target = Math.min(Math.max(off.current, 0), maxOff);
-    if (Math.abs(off.current - target) > 0.5) {
-      Animated.spring(offset, { toValue: target, speed: 24, bounciness: 10, useNativeDriver: false }).start();
-    }
-  };
-  const onMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
-    offset.stopAnimation();
-    drag.current = { down: true, startX: e.clientX, startOff: off.current, moved: false };
-    e.preventDefault();
-  };
-  const onMouseMove = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (!drag.current.down) return;
-    const dx = e.clientX - drag.current.startX;
-    if (Math.abs(dx) > 4) drag.current.moved = true;
-    offset.setValue(rubber(drag.current.startOff - dx));
-  };
-  /** 松手：拖动过就拦下 pointerup / mouseup，不让卡片收到，避免误触发跳详情；随后回弹 */
-  const endDrag = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (drag.current.down && drag.current.moved) {
-      e.stopPropagation();
-      e.preventDefault();
-    }
-    drag.current.down = false;
-    settle();
-  };
-  const onClickCapture = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (drag.current.moved) { e.preventDefault(); e.stopPropagation(); }
-  };
-  const webHandlers: any = Platform.OS === 'web' ? {
-    onMouseDown,
-    onMouseMove,
-    onMouseUp: endDrag,
-    onPointerUp: endDrag,
-    onMouseLeave: () => { drag.current.down = false; settle(); },
-    onClickCapture,
-    onDragStart: (e: ReactDragEvent<HTMLDivElement>) => e.preventDefault(),
-  } : {};
-
+/** Web 单图：保留自然比例（限高 440px），独立圆角 + 细描边，点击放大预览 */
+function SingleWebImage({ uri, onOpen }: { uri: string; onOpen: () => void }) {
+  const [ratio, setRatio] = useState(1.25);
   return (
-    <View style={styles.strip} onLayout={(e) => setBoxW(e.nativeEvent.layout.width)} {...webHandlers}>
-      <Animated.View
-        style={[styles.stripTrack, { transform: [{ translateX: Animated.multiply(offset, -1) }] }]}>
-        {uris.map((uri) => createElement('img', {
-          key: uri,
+    <View style={styles.singleWrap}>
+      {createElement(
+        'div',
+        {
+          onPointerDown: (e: ReactMouseEvent) => e.stopPropagation(),
+          onPointerUp: (e: ReactMouseEvent) => e.stopPropagation(),
+          onMouseDown: (e: ReactMouseEvent) => e.stopPropagation(),
+          onMouseUp: (e: ReactMouseEvent) => e.stopPropagation(),
+          onClick: (e: ReactMouseEvent) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onOpen();
+          },
+          style: { width: '100%', cursor: 'pointer' },
+        },
+        createElement('img', {
           src: uri,
           alt: '',
           draggable: false,
-          style: styles.stripCell,
-        }))}
-      </Animated.View>
+          'data-testid': 'media-strip-img',
+          onLoad: (e: any) => {
+            const { naturalWidth: w, naturalHeight: h } = e.currentTarget || {};
+            if (w > 0 && h > 0) setRatio(Math.min(1.78, Math.max(0.75, w / h)));
+          },
+          style: {
+            width: '100%',
+            maxHeight: 440,
+            aspectRatio: `${ratio}`,
+            objectFit: 'cover',
+            display: 'block',
+            borderRadius: 10,
+            border: `1px solid ${colors.border}`,
+            backgroundColor: colors.accent,
+            boxSizing: 'border-box',
+            cursor: 'pointer',
+          } as any,
+        }),
+      )}
     </View>
   );
 }
 
+/** Web 多图条带（参照 Threads）：限高紧凑卡片 + 统一等宽等高 + 独立圆角描边 + GPU translate3d 跟手拖动/惯性/回弹 + 悬停左右箭头 */
+function MediaStrip({ uris, onOpen }: { uris: string[]; onOpen: (idx: number) => void }) {
+  const [boxW, setBoxW] = useState(0);
+  const [edges, setEdges] = useState({ prev: false, next: false });
+
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const offRef = useRef(0);
+  const maxOffRef = useRef(0);
+  const dragRef = useRef({
+    down: false,
+    startX: 0,
+    startOff: 0,
+    moved: false,
+    lastX: 0,
+    lastT: 0,
+    vx: 0,
+    clickedIdx: -1,
+  });
+
+  const isTwo = uris.length === 2;
+  // 参照 Threads：详情与信息流高度收窄在 ~238–250px（2 张略微充裕到 260px）
+  const stripH = boxW
+    ? Math.min(isTwo ? 260 : 250, Math.max(180, Math.round(boxW * (isTwo ? 0.42 : 0.4))))
+    : 244;
+
+  // 所有卡片等宽等高：2 张均分铺满内容区；3+ 张统一缩窄为 STRIP_CARD_RATIO（约 0.88），保证尺寸整齐一致
+  const cardW = isTwo && boxW > 0 ? (boxW - STRIP_GAP) / 2 : Math.round(stripH * STRIP_CARD_RATIO);
+  const totalW = uris.length * cardW + Math.max(0, uris.length - 1) * STRIP_GAP;
+  const maxOff = boxW > 0 ? Math.max(0, totalW - boxW) : 0;
+  maxOffRef.current = maxOff;
+
+  const syncEdges = useCallback((x: number, maxVal = maxOffRef.current) => {
+    const prev = x > 2;
+    const next = maxVal > 2 && x < maxVal - 2;
+    setEdges((cur) => (cur.prev === prev && cur.next === next ? cur : { prev, next }));
+  }, []);
+
+  const applyTransform = useCallback((x: number, transition = 'none') => {
+    offRef.current = x;
+    const el = trackRef.current;
+    if (!el) return;
+    el.style.transition = transition;
+    el.style.transform = `translate3d(${-x}px, 0, 0)`;
+  }, []);
+
+  useEffect(() => {
+    const clamped = Math.min(Math.max(offRef.current, 0), maxOff);
+    if (Math.abs(clamped - offRef.current) > 0.5) applyTransform(clamped);
+    syncEdges(clamped, maxOff);
+  }, [maxOff, applyTransform, syncEdges]);
+
+  const animateTo = useCallback(
+    (target: number, bounce = false) => {
+      const clamped = Math.min(Math.max(target, 0), maxOffRef.current);
+      applyTransform(clamped, bounce ? TRANSITION_BOUNCE : TRANSITION_SLIDE);
+      syncEdges(clamped);
+    },
+    [applyTransform, syncEdges],
+  );
+
+  // 拖动时绑定 window 监听，鼠标/触控移出条带外仍可继续拖动和正常松手
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+
+    const onWinMove = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d.down) return;
+      const dx = e.clientX - d.startX;
+      if (Math.abs(dx) > 4) d.moved = true;
+
+      const now = performance.now();
+      const dt = now - d.lastT;
+      if (dt > 8) {
+        const instVx = (e.clientX - d.lastX) / dt;
+        d.vx = d.vx * 0.45 + instVx * 0.55;
+        d.lastX = e.clientX;
+        d.lastT = now;
+      }
+
+      const raw = d.startOff - dx;
+      const lim = maxOffRef.current;
+      const damped = raw < 0 ? raw * 0.28 : raw > lim ? lim + (raw - lim) * 0.28 : raw;
+      applyTransform(damped, 'none');
+    };
+
+    const onWinUp = () => {
+      const d = dragRef.current;
+      if (!d.down) return;
+      d.down = false;
+
+      const cur = offRef.current;
+      const lim = maxOffRef.current;
+      if (cur < 0 || cur > lim) {
+        animateTo(cur, true);
+        return;
+      }
+      if (d.moved && Math.abs(d.vx) > 0.12) {
+        animateTo(cur - d.vx * 220, false);
+        return;
+      }
+      syncEdges(cur);
+    };
+
+    // 用捕获阶段监听，避免内部 div.onPointerUp stopPropagation 截断 window 上的松手回调
+    window.addEventListener('pointermove', onWinMove, true);
+    window.addEventListener('pointerup', onWinUp, true);
+    window.addEventListener('pointercancel', onWinUp, true);
+    return () => {
+      window.removeEventListener('pointermove', onWinMove, true);
+      window.removeEventListener('pointerup', onWinUp, true);
+      window.removeEventListener('pointercancel', onWinUp, true);
+    };
+  }, [animateTo, applyTransform, syncEdges]);
+
+  const onPointerDown = (e: any) => {
+    e.stopPropagation();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // 读取当前正在进行的 CSS 动画实时位置，保证连续点击/拖拽衔接不断层
+    const el = trackRef.current;
+    if (el) {
+      const mat = getComputedStyle(el).transform;
+      if (mat && mat !== 'none') {
+        const m = new DOMMatrixReadOnly(mat);
+        offRef.current = -m.m41;
+        applyTransform(offRef.current, 'none');
+      }
+    }
+    const idxAttr = (e.target as HTMLElement | null)?.closest?.('[data-strip-idx]')?.getAttribute('data-strip-idx');
+    dragRef.current = {
+      down: true,
+      startX: e.clientX,
+      startOff: offRef.current,
+      moved: false,
+      lastX: e.clientX,
+      lastT: performance.now(),
+      vx: 0,
+      clickedIdx: idxAttr != null ? Number(idxAttr) : -1,
+    };
+  };
+
+  const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+    if (maxOffRef.current <= 0) return;
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = Math.min(Math.max(offRef.current + e.deltaX, 0), maxOffRef.current);
+    applyTransform(next, 'none');
+    syncEdges(next);
+  };
+
+  const stopEvent = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+  };
+
+  const onClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const d = dragRef.current;
+    const targetIdxAttr = (e.target as HTMLElement | null)?.closest?.('[data-strip-idx]')?.getAttribute('data-strip-idx');
+    const idx = d.clickedIdx >= 0 ? d.clickedIdx : targetIdxAttr != null ? Number(targetIdxAttr) : -1;
+    if (!d.moved && idx >= 0) {
+      onOpen(idx);
+    }
+    d.moved = false;
+    d.clickedIdx = -1;
+  };
+
+  const stepBy = (dir: -1 | 1, e: ReactMouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const step = Math.max(220, Math.round(boxW * 0.56));
+    animateTo(offRef.current + dir * step, false);
+  };
+
+  return (
+    <View style={[styles.strip, { height: stripH }]} onLayout={(e) => setBoxW(e.nativeEvent.layout.width)}>
+      {createElement(
+        'div',
+        {
+          'data-testid': 'media-strip',
+          onPointerDown,
+          onPointerUp: stopEvent,
+          onMouseDown: stopEvent,
+          onMouseUp: stopEvent,
+          onClick,
+          onWheel,
+          onDragStart: (e: ReactDragEvent<HTMLDivElement>) => e.preventDefault(),
+          style: {
+            width: '100%',
+            height: '100%',
+            overflow: 'hidden',
+            position: 'relative',
+            touchAction: 'pan-y',
+            userSelect: 'none',
+          },
+        },
+        createElement(
+          'div',
+          {
+            ref: trackRef,
+            style: {
+              display: 'flex',
+              flexDirection: 'row',
+              gap: STRIP_GAP,
+              height: '100%',
+              willChange: 'transform',
+              transform: `translate3d(${-offRef.current}px, 0, 0)`,
+            },
+          },
+          uris.map((uri, i) =>
+            createElement('img', {
+              key: uri,
+              src: uri,
+              alt: '',
+              draggable: false,
+              'data-strip-idx': i,
+              'data-testid': 'media-strip-img',
+              style: {
+                width: cardW,
+                height: '100%',
+                flexShrink: 0,
+                objectFit: 'cover',
+                borderRadius: 10,
+                border: `1px solid ${colors.border}`,
+                backgroundColor: colors.accent,
+                boxSizing: 'border-box',
+                cursor: maxOff > 0 ? 'grab' : 'pointer',
+                userSelect: 'none',
+              } as any,
+            }),
+          ),
+        ),
+        edges.prev
+          ? createElement(
+              'button',
+              {
+                type: 'button',
+                'aria-label': '上一张',
+                'data-testid': 'media-strip-arrow',
+                onPointerDown: stopEvent,
+                onMouseDown: stopEvent,
+                onPointerUp: stopEvent,
+                onMouseUp: stopEvent,
+                onClick: (e: ReactMouseEvent<HTMLDivElement>) => stepBy(-1, e),
+                style: arrowCss('left'),
+              },
+              createElement(ChevronLeft, { size: 18, strokeWidth: 2.2, color: '#ffffff' }),
+            )
+          : null,
+        edges.next
+          ? createElement(
+              'button',
+              {
+                type: 'button',
+                'aria-label': '下一张',
+                'data-testid': 'media-strip-arrow',
+                onPointerDown: stopEvent,
+                onMouseDown: stopEvent,
+                onPointerUp: stopEvent,
+                onMouseUp: stopEvent,
+                onClick: (e: ReactMouseEvent<HTMLDivElement>) => stepBy(1, e),
+                style: arrowCss('right'),
+              },
+              createElement(ChevronRight, { size: 18, strokeWidth: 2.2, color: '#ffffff' }),
+            )
+          : null,
+      )}
+    </View>
+  );
+}
+
+const arrowCss = (side: 'left' | 'right') => ({
+  position: 'absolute' as const,
+  top: '50%',
+  [side]: 10,
+  marginTop: -17,
+  width: 34,
+  height: 34,
+  borderRadius: 999,
+  backgroundColor: 'rgba(18, 18, 18, 0.72)',
+  backdropFilter: 'blur(8px)',
+  border: '1px solid rgba(255, 255, 255, 0.16)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  cursor: 'pointer',
+  padding: 0,
+  zIndex: 4,
+});
+
+/** 点击图片打开的大图灯箱预览（支持左右切换、键盘 Esc/方向键、点击空白关闭） */
+function MediaLightbox({
+  uris,
+  index,
+  onChange,
+}: {
+  uris: string[];
+  index: number | null;
+  onChange: (next: number | null) => void;
+}) {
+  const open = index !== null && index >= 0 && index < uris.length;
+  const curIdx = open ? index : 0;
+
+  useEffect(() => {
+    if (!open || Platform.OS !== 'web') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onChange(null);
+      else if (e.key === 'ArrowLeft' && curIdx > 0) onChange(curIdx - 1);
+      else if (e.key === 'ArrowRight' && curIdx < uris.length - 1) onChange(curIdx + 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, curIdx, uris.length, onChange]);
+
+  if (!open) return null;
+
+  return (
+    <Modal transparent visible animationType="none" onRequestClose={() => onChange(null)}>
+      <Pressable
+        testID="media-lightbox-backdrop"
+        style={styles.lbBackdrop}
+        onPress={(e) => {
+          e.stopPropagation?.();
+          onChange(null);
+        }}>
+        <Pressable
+          style={styles.lbClose}
+          onPress={(e) => {
+            e.stopPropagation();
+            onChange(null);
+          }}>
+          <X size={20} strokeWidth={2} color="#ffffff" />
+        </Pressable>
+
+        {uris.length > 1 ? (
+          <View style={styles.lbCounter}>
+            <Text style={styles.lbCounterText}>
+              {curIdx + 1} / {uris.length}
+            </Text>
+          </View>
+        ) : null}
+
+        {curIdx > 0 ? (
+          <Pressable
+            style={[styles.lbArrow, styles.lbArrowLeft]}
+            onPress={(e) => {
+              e.stopPropagation();
+              onChange(curIdx - 1);
+            }}>
+            <ChevronLeft size={22} strokeWidth={2.2} color="#ffffff" />
+          </Pressable>
+        ) : null}
+
+        {Platform.OS === 'web' ? (
+          createElement('img', {
+            key: uris[curIdx],
+            src: uris[curIdx],
+            alt: '',
+            'data-testid': 'media-lightbox-img',
+            onClick: (e: ReactMouseEvent) => e.stopPropagation(),
+            style: {
+              maxWidth: '88vw',
+              maxHeight: '86vh',
+              objectFit: 'contain',
+              borderRadius: 10,
+              userSelect: 'none',
+            } as any,
+          })
+        ) : (
+          <RNImage source={{ uri: uris[curIdx] }} style={styles.lbNativeImg} resizeMode="contain" />
+        )}
+
+        {curIdx < uris.length - 1 ? (
+          <Pressable
+            style={[styles.lbArrow, styles.lbArrowRight]}
+            onPress={(e) => {
+              e.stopPropagation();
+              onChange(curIdx + 1);
+            }}>
+            <ChevronRight size={22} strokeWidth={2.2} color="#ffffff" />
+          </Pressable>
+        ) : null}
+      </Pressable>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
+  singleWrap: { marginTop: 10, width: '100%' },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
+    gap: 6,
     marginTop: 10,
-    borderRadius: 12,
-    overflow: 'hidden',
   },
-  cell: { width: '32%', aspectRatio: 1, backgroundColor: colors.accent, flexGrow: 1 },
-  cellSingle: { width: '100%', aspectRatio: 1.25 },
-  cellHalf: { width: '49.2%' },
+  cell: {
+    width: '32%',
+    aspectRatio: 1,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.accent,
+    overflow: 'hidden',
+    flexGrow: 1,
+  },
+  cellSingle: { width: '100%', aspectRatio: 1.25, maxHeight: 440 },
+  cellHalf: { width: '49%' },
+  nativeImg: { width: '100%', height: '100%' },
   videoFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000' },
-  /* 条带容器：aspectRatio 2.03 让高度正好等于原 2 图网格的高度（每张 49.2% 宽方形）；
-     位移交给内部 track 的 translateX，容器本身 overflow hidden */
   strip: {
-    width: '100%', aspectRatio: 2.03, overflow: 'hidden',
-    borderRadius: 12, cursor: 'grab', userSelect: 'none',
+    width: '100%',
+    marginTop: 10,
+    overflow: 'hidden',
+    position: 'relative',
+    touchAction: 'pan-y',
+    userSelect: 'none',
   } as any,
-  stripTrack: {
-    flexDirection: 'row', gap: 4, height: '100%',
-  } as any,
-  stripCell: {
-    height: '100%', aspectRatio: '1 / 1', flexShrink: 0,
-    objectFit: 'cover', backgroundColor: colors.accent,
-  } as any,
+  lbBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lbClose: {
+    position: 'absolute',
+    top: 20,
+    right: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  lbCounter: {
+    position: 'absolute',
+    top: 26,
+    left: 24,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    zIndex: 10,
+  },
+  lbCounterText: { color: '#ffffff', fontSize: 13, fontWeight: '600' },
+  lbArrow: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -22,
+    width: 44,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  lbArrowLeft: { left: 20 },
+  lbArrowRight: { right: 20 },
+  lbNativeImg: { width: '90%', height: '82%', borderRadius: 10 },
 });

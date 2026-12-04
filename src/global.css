@@ -77,12 +77,63 @@
   --uc-hover-message-border: #cfcfcf;
 }
 
-/* 多图条带：按下图片轻微缩小的按压反馈 */
-[data-testid='media-strip'] img {
-  transition: transform 120ms ease;
+/* 多图条带：悬停微亮、按压缩放、悬停显示翻页箭头 */
+[data-testid='media-strip-img'] {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms ease;
 }
-[data-testid='media-strip'] img:active {
-  transform: scale(0.96);
+[data-testid='media-strip-img']:hover {
+  filter: brightness(1.04);
+}
+[data-testid='media-strip-img']:active {
+  transform: scale(0.975);
+}
+[data-testid='media-strip'] [data-testid='media-strip-arrow'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(0.9);
+  transition:
+    opacity 160ms ease,
+    visibility 160ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease;
+}
+[data-testid='media-strip']:hover [data-testid='media-strip-arrow'] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: scale(1);
+}
+[data-testid='media-strip-arrow']:hover {
+  transform: scale(1.08) !important;
+  background-color: rgba(18, 18, 18, 0.88) !important;
+}
+[data-testid='media-strip-arrow']:active {
+  transform: scale(0.92) !important;
+}
+
+/* 大图灯箱弹层：遮罩淡入 + 图片缩放进入 */
+@keyframes media-lb-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes media-lb-zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+[data-testid='media-lightbox-backdrop'] {
+  animation: media-lb-fade 160ms ease-out both;
+}
+[data-testid='media-lightbox-img'] {
+  animation: media-lb-zoom 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* 推荐关注悬停卡片：与菜单一致的浮层阴影 + 弹出/收起动画 */
@@ -500,4 +551,12 @@ body::-webkit-scrollbar,
   outline: none !important;
   box-shadow: none !important;
   background: transparent !important;
+}
+
+/* 首页顶部「推荐 / 关注」Tab：点击不出现浏览器默认聚焦框 */
+[data-testid='home-tab'],
+[data-testid='home-tab']:focus,
+[data-testid='home-tab']:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
