@@ -112,8 +112,8 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.card },
   main: { flex: 1, gap: 2 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  /** 名称：参照 X 的观感，白色半粗且比正文略大 */
-  name: { fontSize: 16, lineHeight: 21, fontWeight: '600', color: colors.strong, maxWidth: 160 },
+  /** 名称：参照 Threads，白色半粗、比正文略大 */
+  name: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: colors.strong, maxWidth: 160 },
   meta: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   dot: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   pin: {
@@ -125,8 +125,8 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
   },
   pinText: { ...type.caption, color: colors.mutedForeground },
-  /** 正文：14px / 细体，行高收紧 */
-  body: { ...type.body, fontSize: 14, lineHeight: 20, fontWeight: '300', color: colors.strong, marginTop: 3 },
+  /** 正文：参照 Threads，15px 常规字重 + 纯白，深色底上清晰不雾 */
+  body: { ...type.body, fontSize: 15, lineHeight: 22, fontWeight: '400', color: colors.strong, marginTop: 3 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   tag: { fontSize: 13, lineHeight: 18, color: colors.primary },
   attach: {

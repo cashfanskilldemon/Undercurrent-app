@@ -171,9 +171,9 @@ const styles = StyleSheet.create({
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   authorMain: { flex: 1 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  name: { ...type.title, color: colors.foreground },
+  name: { ...type.title, color: colors.strong },
   meta: { ...type.small, color: colors.mutedForeground },
-  bodyText: { ...type.body, fontSize: 15, lineHeight: 24, color: colors.foreground },
+  bodyText: { ...type.body, fontSize: 15, lineHeight: 23, fontWeight: '400', color: colors.strong },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tag: { ...type.small, color: colors.primary },
   trackCard: {
@@ -212,8 +212,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  replyName: { ...type.label, color: colors.foreground },
-  replyBody: { ...type.body, color: colors.foreground, marginTop: 2 },
+  replyName: { ...type.label, color: colors.strong },
+  replyBody: { ...type.body, fontSize: 15, lineHeight: 22, color: colors.strong, marginTop: 2 },
   replyFoot: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
   empty: { ...type.small, color: colors.mutedForeground, textAlign: 'center', paddingVertical: 28 },
   composer: {
