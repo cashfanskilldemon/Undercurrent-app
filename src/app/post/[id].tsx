@@ -80,13 +80,10 @@ function PostBody({ post }: { post: PostDetail }) {
             {post.author.verified ? (
               <BadgeCheck size={14} strokeWidth={2} color="#3897f0" />
             ) : null}
+            {/* 参照 Threads：名字后面只跟时间，不再显示 @账号 */}
+            <Text style={styles.meta}>{relativeTime(post.createdAt)}</Text>
           </View>
-          <Text style={styles.meta}>
-            @{post.author.handle}
-            {post.author.city ? ` · ${post.author.city}` : ''}
-          </Text>
         </View>
-        <Text style={styles.meta}>{relativeTime(post.createdAt)}</Text>
       </View>
 
       <Text style={styles.bodyText}>{post.body}</Text>
@@ -150,8 +147,7 @@ function ReplyRow({ reply }: { reply: Reply }) {
       <View style={{ flex: 1 }}>
         <View style={styles.nameRow}>
           <Text style={styles.replyName}>{reply.author.name}</Text>
-          <Text style={styles.meta}>@{reply.author.handle}</Text>
-          <Text style={styles.meta}>· {relativeTime(reply.createdAt)}</Text>
+          <Text style={styles.meta}>{relativeTime(reply.createdAt)}</Text>
         </View>
         <Text style={styles.replyBody}>{reply.body}</Text>
         <View style={styles.replyFoot}>

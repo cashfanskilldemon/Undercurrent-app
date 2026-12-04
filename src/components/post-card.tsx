@@ -37,10 +37,7 @@ export function PostCard({ post }: { post: PostItem }) {
           {post.author.verified ? (
             <BadgeCheck size={14} strokeWidth={2} color={colors.primary} />
           ) : null}
-          <Text style={styles.meta} numberOfLines={1}>
-            @{post.author.handle}
-          </Text>
-          <Text style={styles.dot}>·</Text>
+          {/* 参照 Threads：名字后面只跟时间，不再显示 @账号 */}
           <Text style={styles.meta}>{relativeTime(post.createdAt)}</Text>
           {post.pinned ? (
             <View style={styles.pin}>
@@ -115,7 +112,6 @@ const styles = StyleSheet.create({
   /** 名称：参照 Threads，白色半粗、比正文略大 */
   name: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: colors.strong, maxWidth: 160 },
   meta: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
-  dot: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   pin: {
     marginLeft: 'auto',
     paddingHorizontal: 6,
