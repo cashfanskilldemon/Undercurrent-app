@@ -1,6 +1,6 @@
-import { createElement, useRef } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
-import { Image as RNImage, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Image as RNImage, Platform, StyleSheet, View } from 'react-native';
 import { Play } from 'lucide-react-native';
 
 import { colors } from '@/constants/theme';
@@ -76,51 +76,79 @@ export function PostMedia({ post }: { post: MediaPost }) {
   );
 }
 
-/** Web 端多图条带：高度锁在与 2 图网格相同（宽 ÷ 2.03），按住鼠标左右拖动看更多；拖过再松手不算点击，不误进详情页 */
+/** Web 端多图条带：高度锁在与 2 图网格相同（宽 ÷ 2.03）。跟手拖动 + 超界阻尼 + 松手回弹；拖过再松手不算点击 */
 function MediaStrip({ uris }: { uris: string[] }) {
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const drag = useRef({ down: false, startX: 0, startLeft: 0, moved: false });
+  const [boxW, setBoxW] = useState(0);
+  const offset = useRef(new Animated.Value(0)).current;
+  /** Animated.Value 的实时数值（addListener 同步），mousedown 时取它当起点 */
+  const off = useRef(0);
+  const drag = useRef({ down: false, startX: 0, startOff: 0, moved: false });
 
+  useEffect(() => {
+    const id = offset.addListener((v) => { off.current = v.value; });
+    return () => offset.removeListener(id);
+  }, [offset]);
+
+  /** 图片 1:1、高 = 容器宽 ÷ 2.03，可位移的最大距离 */
+  const cell = boxW / 2.03;
+  const maxOff = Math.max(0, uris.length * cell + (uris.length - 1) * 4 - boxW);
+  /** 拉出边界按 0.3 阻尼跟随，松手后 spring 弹回，有橡皮筋手感 */
+  const rubber = (raw: number) =>
+    raw < 0 ? raw * 0.3 : raw > maxOff ? maxOff + (raw - maxOff) * 0.3 : raw;
+
+  const settle = () => {
+    const target = Math.min(Math.max(off.current, 0), maxOff);
+    if (Math.abs(off.current - target) > 0.5) {
+      Animated.spring(offset, { toValue: target, speed: 24, bounciness: 10, useNativeDriver: false }).start();
+    }
+  };
   const onMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
-    drag.current = { down: true, startX: e.clientX, startLeft: trackRef.current?.scrollLeft ?? 0, moved: false };
+    offset.stopAnimation();
+    drag.current = { down: true, startX: e.clientX, startOff: off.current, moved: false };
     e.preventDefault();
   };
   const onMouseMove = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (!drag.current.down || !trackRef.current) return;
+    if (!drag.current.down) return;
     const dx = e.clientX - drag.current.startX;
     if (Math.abs(dx) > 4) drag.current.moved = true;
-    trackRef.current.scrollLeft = drag.current.startLeft - dx;
+    offset.setValue(rubber(drag.current.startOff - dx));
   };
-  /** 松手：拖动过就拦下 pointerup / mouseup，不让卡片收到，避免误触发跳详情 */
+  /** 松手：拖动过就拦下 pointerup / mouseup，不让卡片收到，避免误触发跳详情；随后回弹 */
   const endDrag = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (drag.current.down && drag.current.moved) {
       e.stopPropagation();
       e.preventDefault();
     }
     drag.current.down = false;
+    settle();
   };
   const onClickCapture = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (drag.current.moved) { e.preventDefault(); e.stopPropagation(); }
   };
-
-  return createElement('div', {
-    ref: trackRef,
-    'data-testid': 'media-strip',
-    style: styles.strip,
+  const webHandlers: any = Platform.OS === 'web' ? {
     onMouseDown,
     onMouseMove,
     onMouseUp: endDrag,
     onPointerUp: endDrag,
-    onMouseLeave: endDrag,
+    onMouseLeave: () => { drag.current.down = false; settle(); },
     onClickCapture,
     onDragStart: (e: ReactDragEvent<HTMLDivElement>) => e.preventDefault(),
-  }, uris.map((uri) => createElement('img', {
-    key: uri,
-    src: uri,
-    alt: '',
-    draggable: false,
-    style: styles.stripCell,
-  })));
+  } : {};
+
+  return (
+    <View style={styles.strip} onLayout={(e) => setBoxW(e.nativeEvent.layout.width)} {...webHandlers}>
+      <Animated.View
+        style={[styles.stripTrack, { transform: [{ translateX: Animated.multiply(offset, -1) }] }]}>
+        {uris.map((uri) => createElement('img', {
+          key: uri,
+          src: uri,
+          alt: '',
+          draggable: false,
+          style: styles.stripCell,
+        }))}
+      </Animated.View>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -136,11 +164,14 @@ const styles = StyleSheet.create({
   cellSingle: { width: '100%', aspectRatio: 1.25 },
   cellHalf: { width: '49.2%' },
   videoFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000' },
-  /* 条带：aspectRatio 2.03 让高度正好等于原 2 图网格的高度（每张 49.2% 宽方形） */
+  /* 条带容器：aspectRatio 2.03 让高度正好等于原 2 图网格的高度（每张 49.2% 宽方形）；
+     位移交给内部 track 的 translateX，容器本身 overflow hidden */
   strip: {
-    display: 'flex', flexDirection: 'row', gap: 4, width: '100%', aspectRatio: '2.03 / 1',
-    overflowX: 'hidden', overflowY: 'hidden', marginTop: 10, borderRadius: 12,
-    cursor: 'grab', userSelect: 'none',
+    width: '100%', aspectRatio: 2.03, overflow: 'hidden',
+    borderRadius: 12, cursor: 'grab', userSelect: 'none',
+  } as any,
+  stripTrack: {
+    flexDirection: 'row', gap: 4, height: '100%',
   } as any,
   stripCell: {
     height: '100%', aspectRatio: '1 / 1', flexShrink: 0,

@@ -77,6 +77,14 @@
   --uc-hover-message-border: #cfcfcf;
 }
 
+/* 多图条带：按下图片轻微缩小的按压反馈 */
+[data-testid='media-strip'] img {
+  transition: transform 120ms ease;
+}
+[data-testid='media-strip'] img:active {
+  transform: scale(0.96);
+}
+
 /* 推荐关注悬停卡片：与菜单一致的浮层阴影 + 弹出/收起动画 */
 [data-testid='user-hover-card'],
 [data-testid='user-hover-card-closing'] {
