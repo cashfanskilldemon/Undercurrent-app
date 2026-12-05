@@ -164,15 +164,16 @@ function Section({ title, count, children }: { title: string; count: number; chi
 }
 
 function ArtistRow({ user }: { user: UserProfile }) {
+  const router = useRouter();
   return (
-    <View style={styles.artistRow}>
+    <Pressable onPress={() => router.push(`/u/${user.handle}`)} style={styles.artistRow}>
       <Avatar name={user.name} hue={user.hue} avatar={user.avatar} size={44} />
       <View style={styles.artistMain}>
         <Text style={styles.artistName}>{user.name}</Text>
         <Text style={styles.artistMeta}>@{user.handle} · {user.role ?? '音乐人'} · {user.city ?? ''}</Text>
       </View>
       <Text style={styles.artistFollow}>{user.followers ?? 0} 粉丝</Text>
-    </View>
+    </Pressable>
   );
 }
 

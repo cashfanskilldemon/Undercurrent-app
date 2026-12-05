@@ -11,44 +11,46 @@ const token = (name: string, fallback: string) =>
   web ? `var(--uc-${name}, ${fallback})` : fallback;
 
 export const colors = {
-  /** 中性黑 / 白 */
-  background: token('bg', '#030303'),
-  /** 暖调米白 / 近黑 */
-  foreground: token('fg', '#eeebe1'),
+  /** 中性深黑 / 白 */
+  background: token('bg', '#0a0a0a'),
+  /** 纯净冷白 / 近黑 */
+  foreground: token('fg', '#f3f5f7'),
   /** 强对比正文：深色纯白 / 浅色近黑 */
   strong: token('strong', '#ffffff'),
   /** 卡片底 */
-  card: token('card', '#090909'),
+  card: token('card', '#101010'),
   /** 抬升层 */
-  elevated: token('elevated', '#121212'),
+  elevated: token('elevated', '#181818'),
   /** 按钮/胶囊底 */
-  accent: token('accent', '#161616'),
+  accent: token('accent', '#1e1e1e'),
   /** 输入框底 */
-  input: token('input', '#1b1b1b'),
-  /** 次级文字 */
-  mutedForeground: token('muted', '#a09f94'),
+  input: token('input', '#1e1e1e'),
+  /** 次级文字（中性灰，不发黄发雾） */
+  mutedForeground: token('muted', '#828282'),
+  /** 互动栏图标与计数（比次级时间更清晰） */
+  action: token('action', '#b5b5b5'),
 
   /** 分隔线 */
-  border: token('border', '#242424'),
+  border: token('border', '#262626'),
   /** 按钮/胶囊描边 */
-  borderStrong: token('border-strong', '#4d4d4d'),
+  borderStrong: token('border-strong', '#3a3a3a'),
 
   /** 主强调色（纯黑白规则，2026-12-03 弃用酸性黄绿）：暗色=白底黑字，浅色=黑底白字 */
   primary: token('primary', '#ffffff'),
   primaryForeground: token('primary-fg', '#0a0a0a'),
 
-  /** 点赞红 */
-  destructive: token('destructive', '#dc5b37'),
+  /** 点赞红 / 危险操作红 */
+  destructive: token('destructive', '#ff3b45'),
   /** 铁锈色 */
   rust: token('rust', '#e07144'),
 
   /** 菜单弹层专用 */
-  menuBg: token('menu-bg', '#242424'),
-  menuBorder: token('menu-border', '#3a3a3a'),
-  menuPressed: token('menu-pressed', '#333333'),
-  menuDivider: token('menu-divider', '#3a3a3a'),
-  menuSegment: token('menu-segment', '#1a1a1a'),
-  menuSelected: token('menu-selected', '#3c3c3c'),
+  menuBg: token('menu-bg', '#181818'),
+  menuBorder: token('menu-border', '#2c2c2c'),
+  menuPressed: token('menu-pressed', '#262626'),
+  menuDivider: token('menu-divider', '#282828'),
+  menuSegment: token('menu-segment', '#101010'),
+  menuSelected: token('menu-selected', '#2c2c2c'),
   switchTrack: token('switch-track', '#4a4a4a'),
   switchThumb: token('switch-thumb', '#ffffff'),
 

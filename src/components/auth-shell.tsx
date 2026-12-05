@@ -39,10 +39,9 @@ export function AuthShell({
           <View style={styles.brand}>
             <Logo size={52} />
             <Text style={styles.brandName}>UNDERCURRENT</Text>
-            <Text style={styles.brandSub}>地下嘻哈 × 电子音乐</Text>
           </View>
 
-          <Text style={styles.title}>{title}</Text>
+          <Text style={[styles.title, !subtitle && styles.titleGap]}>{title}</Text>
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
 
           {children}
@@ -92,8 +91,8 @@ const styles = StyleSheet.create({
   card: { width: '100%', maxWidth: 380 },
   brand: { alignItems: 'center', gap: 8, marginBottom: space.xl },
   brandName: { fontSize: 15, fontWeight: '600', letterSpacing: 2.6, color: colors.foreground },
-  brandSub: { ...type.small, color: colors.mutedForeground, letterSpacing: 1 },
   title: { ...type.display, fontSize: 24, color: colors.foreground, textAlign: 'center' },
+  titleGap: { marginBottom: space.xl },
   subtitle: {
     ...type.small,
     color: colors.mutedForeground,

@@ -103,7 +103,6 @@ export default function RegisterScreen() {
   return (
     <AuthShell
       title="创建账号"
-      subtitle="注册后即可发帖、上传作品"
       footer={
         <Pressable onPress={() => router.replace('/login')} style={styles.backLogin}>
           <Text style={styles.backLoginText}>已有账号？去登录</Text>

@@ -28,7 +28,7 @@ type SegmentIcon = 'sun' | 'moon' | 'auto';
 const SOUND_DYNAMIC_KEY = 'undercurrent.sound.dynamic';
 const SOUND_MESSAGE_KEY = 'undercurrent.sound.message';
 /** 主菜单保持原宽，只有子页往右延伸；两页宽度不同，滑动距离按主菜单宽度算 */
-const ROOT_WIDTH = 232;
+const ROOT_WIDTH = 248;
 const DETAIL_WIDTH = 320;
 /** 退出动画时长，需与 global.css 的 side-menu-close 保持一致 */
 const CLOSE_MS = 180;
@@ -59,6 +59,8 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const triggerRef = useRef<any>(null);
+  const menuRef = useRef<any>(null);
   const [detail, setDetail] = useState<Detail>(null);
   const [rootH, setRootH] = useState(236);
   const [detailH, setDetailH] = useState(130);
@@ -115,6 +117,28 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
     if (closeTimer.current) clearTimeout(closeTimer.current);
   }, []);
 
+  // Web 端不铺全屏阻断遮罩：点菜单外自动关闭，同时不拦截页面其他区域的悬停与点击（参照 Threads）
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      const menuEl = menuRef.current as HTMLElement | null;
+      const triggerEl = triggerRef.current as HTMLElement | null;
+      if (menuEl?.contains(target) || triggerEl?.contains(target)) return;
+      close();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, close]);
+
   const chooseTheme = (value: ThemeChoice) => {
     setTheme(value);
     saveTheme(value); // 真正换肤：写 localStorage + <html data-theme>
@@ -142,21 +166,31 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
   return (
     <>
       <Pressable
+        ref={triggerRef}
+        testID="side-menu-trigger"
         onPress={toggle}
-        style={({ pressed }) => [styles.trigger, { left, top }, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.trigger,
+          { left, top },
+          open && !closing && styles.triggerOpen,
+          pressed && styles.pressed,
+        ]}
         accessibilityLabel="打开菜单">
-        <Menu size={22} strokeWidth={1.8} color={colors.foreground} />
+        <Menu size={22} strokeWidth={1.8} color={open && !closing ? colors.strong : colors.mutedForeground} />
       </Pressable>
 
       {open ? (
         <>
-          <Pressable
-            testID={closing ? 'side-menu-backdrop-closing' : 'side-menu-backdrop'}
-            style={styles.backdrop}
-            onPress={close}
-            accessibilityLabel="关闭菜单"
-          />
+          {Platform.OS !== 'web' ? (
+            <Pressable
+              testID={closing ? 'side-menu-backdrop-closing' : 'side-menu-backdrop'}
+              style={styles.backdrop}
+              onPress={close}
+              accessibilityLabel="关闭菜单"
+            />
+          ) : null}
           <View
+            ref={menuRef}
             testID={closing ? 'side-menu-panel-closing' : 'side-menu-panel'}
             style={[
               styles.menu,
@@ -248,6 +282,7 @@ function Row({
 }) {
   return (
     <Pressable
+      testID="side-menu-row"
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
       <Text style={[styles.rowLabel, danger && styles.dangerText]}>{label}</Text>
@@ -314,8 +349,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 34,
     height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  triggerOpen: {
+    backgroundColor: colors.elevated,
   },
   pressed: { opacity: 0.6 },
   /** 点菜单外任意位置关闭：Web 用 fixed 铺满视口，原生端退化为导航栏区域 */
@@ -332,26 +371,26 @@ const styles = StyleSheet.create({
     position: 'absolute',
     zIndex: 50,
     overflow: 'hidden',
-    borderRadius: 12,
+    borderRadius: 16,
     backgroundColor: colors.menuBg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.menuBorder,
   },
   /** 关键：交叉轴不拉伸，两页各自按内容高度布局，弹层才能随页收缩/展开 */
   pages: { flexDirection: 'row', alignItems: 'flex-start', width: ROOT_WIDTH + DETAIL_WIDTH },
-  page: { paddingVertical: 6 },
+  page: { paddingVertical: 8 },
   pageRoot: { width: ROOT_WIDTH },
   pageDetail: { width: DETAIL_WIDTH },
   row: {
-    minHeight: 42,
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 14,
   },
   rowPressed: { backgroundColor: colors.menuPressed },
-  rowLabel: { flex: 1, fontSize: 14, color: colors.foreground },
-  rowHint: { fontSize: 12, color: colors.mutedForeground },
+  rowLabel: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
+  rowHint: { fontSize: 13, color: colors.mutedForeground },
   dangerText: { color: colors.destructive },
   separator: {
     height: StyleSheet.hairlineWidth,
@@ -359,14 +398,14 @@ const styles = StyleSheet.create({
     marginVertical: 6,
   },
   detailHead: {
-    height: 42,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
   },
   backBtn: { position: 'absolute', left: 12 },
-  detailTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  detailTitle: { fontSize: 15, fontWeight: '600', color: colors.strong },
   segment: {
     flexDirection: 'row',
     gap: 6,

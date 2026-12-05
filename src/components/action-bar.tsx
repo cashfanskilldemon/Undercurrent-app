@@ -30,7 +30,7 @@ export function ActionBar({
   onShare,
   onSave,
 }: ActionBarProps) {
-  const idle = colors.mutedForeground;
+  const idle = colors.action;
   return (
     <View style={styles.row}>
       <Action

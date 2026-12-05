@@ -1,6 +1,7 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { BadgeCheck, Heart, Play, Send } from 'lucide-react-native';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionBar } from '@/components/action-bar';
@@ -8,7 +9,9 @@ import { Avatar } from '@/components/avatar';
 import { ErrorView } from '@/components/feedback';
 import { PostMedia } from '@/components/post-media';
 import { colors, icon, radius, space, type } from '@/constants/theme';
+import { api } from '@/lib/api';
 import { formatCount, formatDuration, relativeTime } from '@/lib/format';
+import { bumpRefresh } from '@/lib/refresh';
 import type { Reply, PostDetail } from '@/lib/types';
 import { usePostActions } from '@/lib/use-post-actions';
 import { useResource } from '@/lib/use-paged';
@@ -16,7 +19,11 @@ import { useResource } from '@/lib/use-paged';
 export default function PostDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const inputRef = useRef<any>(null);
   const { data, loading, error, reload } = useResource<PostDetail>(id ? `/api/posts/${id}` : null);
+  const [replyText, setReplyText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [replyErr, setReplyErr] = useState<string | null>(null);
 
   if (error) return <ErrorView message={error} onRetry={reload} />;
   if (!data) {
@@ -27,6 +34,23 @@ export default function PostDetailScreen() {
     );
   }
 
+  const sendReply = async () => {
+    const body = replyText.trim();
+    if (!body || sending || !id || data.commentsDisabled) return;
+    setSending(true);
+    setReplyErr(null);
+    try {
+      await api.post<Reply>(`/api/posts/${id}/replies`, { body });
+      setReplyText('');
+      bumpRefresh();
+      reload();
+    } catch (e) {
+      setReplyErr(e instanceof Error ? e.message : '回复失败');
+    } finally {
+      setSending(false);
+    }
+  };
+
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -35,7 +59,7 @@ export default function PostDetailScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: space.xl }}>
-        <PostBody post={data} />
+        <PostBody post={data} onFocusReply={() => inputRef.current?.focus()} />
 
         <View style={styles.replyHead}>
           <Text style={styles.replyHeadText}>{data.replies.length} 条回复</Text>
@@ -44,44 +68,77 @@ export default function PostDetailScreen() {
         {data.replies.length ? (
           data.replies.map((r) => <ReplyRow key={r.id} reply={r} />)
         ) : (
-          <Text style={styles.empty}>还没有回复，说点什么</Text>
+          <Text style={styles.empty}>{data.commentsDisabled ? '作者已关闭评论' : '还没有回复，说点什么'}</Text>
         )}
       </ScrollView>
 
+      {replyErr ? <Text style={styles.replyErr}>{replyErr}</Text> : null}
+
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-        <TextInput
-          style={styles.input}
-          placeholder="写回复…"
-          placeholderTextColor={colors.mutedForeground}
-          editable={false}
-          onPressIn={() => Alert.alert('回复接口待接入', '后端还没有 POST /api/posts/{id}/replies')}
-        />
-        <Pressable
-          onPress={() => Alert.alert('回复接口待接入', '后端还没有 POST /api/posts/{id}/replies')}
-          style={styles.send}>
-          <Send size={16} strokeWidth={2} color={colors.primaryForeground} />
-        </Pressable>
+        {data.commentsDisabled ? (
+          <Text style={styles.disabledTip}>作者已关闭评论</Text>
+        ) : (
+          <>
+            <TextInput
+              ref={inputRef}
+              testID="post-reply-input"
+              style={styles.input}
+              value={replyText}
+              onChangeText={(v) => {
+                setReplyText(v);
+                setReplyErr(null);
+              }}
+              placeholder="写回复…"
+              placeholderTextColor={colors.mutedForeground}
+              onSubmitEditing={sendReply}
+              returnKeyType="send"
+              maxLength={1000}
+            />
+            <Pressable
+              testID="post-reply-submit"
+              onPress={sendReply}
+              disabled={sending || !replyText.trim()}
+              style={[styles.send, (sending || !replyText.trim()) && styles.sendDisabled]}>
+              {sending ? (
+                <ActivityIndicator size="small" color={colors.primaryForeground} />
+              ) : (
+                <Send size={16} strokeWidth={2} color={colors.primaryForeground} />
+              )}
+            </Pressable>
+          </>
+        )}
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-function PostBody({ post }: { post: PostDetail }) {
+function PostBody({ post, onFocusReply }: { post: PostDetail; onFocusReply: () => void }) {
+  const router = useRouter();
   const { liked, likes, saved, toggleLike, toggleSave } = usePostActions(post);
   const track = post.attachment?.track;
+  const openAuthor = () => router.push(`/u/${post.author.handle}`);
 
   return (
     <View style={styles.body}>
       <View style={styles.authorRow}>
-        <Avatar name={post.author.name} hue={post.author.hue} avatar={post.author.avatar} size={44} />
+        <Pressable onPress={openAuthor} hitSlop={4}>
+          <Avatar name={post.author.name} hue={post.author.hue} avatar={post.author.avatar} size={44} />
+        </Pressable>
         <View style={styles.authorMain}>
           <View style={styles.nameRow}>
-            <Text style={styles.name}>{post.author.name}</Text>
+            <Pressable onPress={openAuthor} hitSlop={4}>
+              <Text style={styles.name}>{post.author.name}</Text>
+            </Pressable>
             {post.author.verified ? (
               <BadgeCheck size={14} strokeWidth={2} color="#3897f0" />
             ) : null}
             {/* 参照 Threads：名字后面只跟时间，不再显示 @账号 */}
             <Text style={styles.meta}>{relativeTime(post.createdAt)}</Text>
+            {post.aiLabel ? (
+              <View style={styles.aiTag}>
+                <Text style={styles.aiTagText}>AI 生成</Text>
+              </View>
+            ) : null}
           </View>
         </View>
       </View>
@@ -131,7 +188,7 @@ function PostBody({ post }: { post: PostDetail }) {
         liked={liked}
         saved={saved}
         onLike={toggleLike}
-        onReply={() => Alert.alert('写回复', '底部输入框还是占位，接口没做')}
+        onReply={onFocusReply}
         onRepost={() => Alert.alert('转发', '转发功能还没接')}
         onShare={() => Alert.alert('分享', '分享卡片待接')}
         onSave={toggleSave}
@@ -141,12 +198,18 @@ function PostBody({ post }: { post: PostDetail }) {
 }
 
 function ReplyRow({ reply }: { reply: Reply }) {
+  const router = useRouter();
+  const openAuthor = () => router.push(`/u/${reply.author.handle}`);
   return (
     <View style={styles.reply}>
-      <Avatar name={reply.author.name} hue={reply.author.hue} avatar={reply.author.avatar} size={32} />
+      <Pressable onPress={openAuthor} hitSlop={4}>
+        <Avatar name={reply.author.name} hue={reply.author.hue} avatar={reply.author.avatar} size={32} />
+      </Pressable>
       <View style={{ flex: 1 }}>
         <View style={styles.nameRow}>
-          <Text style={styles.replyName}>{reply.author.name}</Text>
+          <Pressable onPress={openAuthor} hitSlop={4}>
+            <Text style={styles.replyName}>{reply.author.name}</Text>
+          </Pressable>
           <Text style={styles.meta}>{relativeTime(reply.createdAt)}</Text>
         </View>
         <Text style={styles.replyBody}>{reply.body}</Text>
@@ -239,4 +302,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primary,
   },
+  sendDisabled: { opacity: 0.4 },
+  replyErr: {
+    ...type.small,
+    color: colors.destructive,
+    paddingHorizontal: space.lg,
+    paddingTop: 6,
+  },
+  disabledTip: {
+    ...type.small,
+    color: colors.mutedForeground,
+    textAlign: 'center',
+    flex: 1,
+    paddingVertical: 10,
+  },
+  aiTag: {
+    marginLeft: 'auto',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+  aiTagText: { ...type.caption, color: colors.mutedForeground },
 });

@@ -15,7 +15,7 @@ import { restoreAuth, signOut } from '@/lib/auth';
 import { ComposerProvider } from '@/lib/composer';
 import { SessionContext } from '@/lib/session';
 import { applyTheme, readThemeChoice } from '@/lib/theme-mode';
-import { CENTER_MAX_WIDTH, RAIL_WIDTH, SIDE_NAV_WIDTH, useBreakpoint } from '@/lib/use-breakpoint';
+import { CENTER_MAX_WIDTH, useBreakpoint } from '@/lib/use-breakpoint';
 
 /** 未登录可以停留的页面 */
 const AUTH_ROUTES = ['/login', '/register', '/forgot-password'];
@@ -97,14 +97,14 @@ export default function RootLayout() {
   }, []);
 
   // 只在 Web 宽屏生效：≥768 左导航，≥1120 右栏；App 恒为单列
-  const { wide, xl, width } = useBreakpoint();
+  const { wide, xl, width, sideNavWidth, railWidth, centerMaxWidth, profileMaxWidth } = useBreakpoint();
 
   // 登录相关页面整屏独占：不显示左导航 / 右栏，也不限制中列宽度
   const pathname = usePathname();
   const authPage = AUTH_ROUTES.includes(pathname);
   const bare = FULLSCREEN_ROUTES.includes(pathname);
-  // 个人主页不放右栏推荐关注（参照 Instagram：主页没有推荐列）
-  const hideRail = pathname.startsWith('/me');
+  // 个人主页 / 他人主页不放右栏推荐关注（参照 Instagram：主页没有推荐列）
+  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/');
 
   // 没登录只能待在登录相关页；已登录就不用再进这些页（引导页需要登录，不受这条限制）
   if (userId == null && !authPage) {
@@ -115,20 +115,19 @@ export default function RootLayout() {
   }
 
   /**
-   * 中列要相对「整个视口」居中，但左右两侧宽度不对称：
-   * - 有右栏（导航 80 / 右栏 300）：补左侧内边距抵掉差值（正数）
-   * - 无右栏（如个人主页）：右侧没有栏，改用右侧内边距扣掉左栏宽度（负数）
+   * 中列相对视口尽量居中，同时为中列与右栏之间保留最小呼吸间距（避免 1120–1280 窄桌面上中列贴死右栏）。
    */
   const railVisible = xl && !bare && !hideRail;
-  // 个人主页参照 Instagram 放宽内容列（网格三列更舒展），其余页面用默认宽度
-  const centerMax = hideRail ? 935 : CENTER_MAX_WIDTH;
+  const centerMax = hideRail ? profileMaxWidth : centerMaxWidth;
+  const freeSpace = Math.max(0, width - sideNavWidth - (railVisible ? railWidth : 0) - centerMax);
+  const minRightGap = width >= 1440 ? 36 : 28;
   const centerOffset = xl
     ? railVisible
       ? Math.min(
-          RAIL_WIDTH - SIDE_NAV_WIDTH,
-          Math.max(0, width - (SIDE_NAV_WIDTH + RAIL_WIDTH + centerMax)),
+          railWidth - sideNavWidth,
+          Math.max(0, freeSpace - minRightGap * 2),
         )
-      : -SIDE_NAV_WIDTH
+      : -sideNavWidth
     : 0;
 
   return (

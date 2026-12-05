@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
-import { BadgeCheck, Play } from 'lucide-react-native';
-import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { BadgeCheck, Lock, Play } from 'lucide-react-native';
+import { Alert, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ActionBar } from '@/components/action-bar';
 import { Avatar } from '@/components/avatar';
@@ -16,6 +16,12 @@ export function PostCard({ post }: { post: PostItem }) {
   const track = post.attachment?.track;
 
   const open = () => router.push(`/post/${post.id}`);
+  const openAuthor = (e?: { stopPropagation?: () => void }) => {
+    e?.stopPropagation?.();
+    router.push(`/u/${post.author.handle}`);
+  };
+  const isScheduledFuture =
+    Boolean(post.scheduledAt) && new Date(post.scheduledAt!.replace(' ', 'T')).getTime() > Date.now();
 
   const onShare = async () => {
     try {
@@ -27,23 +33,50 @@ export function PostCard({ post }: { post: PostItem }) {
 
   return (
     <Pressable onPress={open} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
-      <Avatar name={post.author.name} hue={post.author.hue} avatar={post.author.avatar} size={40} />
+      <Pressable
+        onPress={openAuthor}
+        hitSlop={4}
+        style={Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : undefined}>
+        <Avatar name={post.author.name} hue={post.author.hue} avatar={post.author.avatar} size={40} />
+      </Pressable>
 
       <View style={styles.main}>
         <View style={styles.head}>
-          <Text style={styles.name} numberOfLines={1}>
-            {post.author.name}
-          </Text>
+          <Pressable
+            onPress={openAuthor}
+            hitSlop={4}
+            style={Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : undefined}>
+            <Text style={styles.name} numberOfLines={1}>
+              {post.author.name}
+            </Text>
+          </Pressable>
           {post.author.verified ? (
             <BadgeCheck size={14} strokeWidth={2} color={colors.primary} />
           ) : null}
           {/* 参照 Threads：名字后面只跟时间，不再显示 @账号 */}
           <Text style={styles.meta}>{relativeTime(post.createdAt)}</Text>
-          {post.pinned ? (
-            <View style={styles.pin}>
-              <Text style={styles.pinText}>置顶</Text>
-            </View>
-          ) : null}
+          <View style={styles.badges}>
+            {post.aiLabel ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>AI 生成</Text>
+              </View>
+            ) : null}
+            {isScheduledFuture ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>定时</Text>
+              </View>
+            ) : null}
+            {post.commentsDisabled ? (
+              <View style={styles.badge}>
+                <Lock size={10} color={colors.mutedForeground} />
+              </View>
+            ) : null}
+            {post.pinned ? (
+              <View style={styles.pin}>
+                <Text style={styles.pinText}>置顶</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
         <Text style={styles.body} numberOfLines={12}>
@@ -110,10 +143,20 @@ const styles = StyleSheet.create({
   main: { flex: 1, gap: 2 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   /** 名称：参照 Threads，白色半粗、比正文略大 */
-  name: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: colors.strong, maxWidth: 160 },
-  meta: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
+  name: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: colors.strong, maxWidth: 180 },
+  meta: { fontSize: 13.5, lineHeight: 18, color: colors.mutedForeground },
+  badges: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6 },
+  badge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  badgeText: { ...type.caption, color: colors.mutedForeground },
   pin: {
-    marginLeft: 'auto',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radius.sm,

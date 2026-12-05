@@ -170,7 +170,7 @@ export default function HomeScreen() {
                     scrollEventThrottle={16}
                   >
                     {suggested.data.map((u) => (
-                      <Pressable key={u.id} onPress={() => router.push('/discover')} style={styles.story}>
+                      <Pressable key={u.id} onPress={() => router.push(`/u/${u.handle}`)} style={styles.story}>
                         <StoryRing name={u.name} hue={u.hue} avatar={u.avatar} />
                         <Text style={styles.storyName} numberOfLines={1}>{u.name}</Text>
                       </Pressable>
@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   tabText: { fontSize: 15, fontWeight: '600', color: colors.mutedForeground },
-  tabActive: { color: colors.strong },
+  tabActive: { fontWeight: '700', color: colors.strong },
   tabBar: { position: 'absolute', bottom: 0, width: 52, height: 2, backgroundColor: colors.primary, borderRadius: 1 },
   composer: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: space.lg, marginBottom: 6 },
   composerPrompt: { flex: 1, height: 38, borderRadius: radius.full, borderWidth: 1, borderColor: colors.borderStrong, paddingHorizontal: 14, justifyContent: 'center' },

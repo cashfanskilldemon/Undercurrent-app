@@ -31,6 +31,8 @@ export interface Attachment {
   track?: TrackBrief | null;
 }
 
+export type ReplyScope = 'anyone' | 'followers' | 'following' | 'mentioned';
+
 export interface PostItem {
   id: number;
   author: UserBrief;
@@ -52,6 +54,12 @@ export interface PostItem {
   musicTrackId?: number | null;
   place?: string | null;
   pollId?: number | null;
+  visibility?: 'public' | 'private' | 'blocked';
+  aiLabel?: boolean;
+  scheduledAt?: string | null;
+  hideCounts?: boolean;
+  commentsDisabled?: boolean;
+  replyScope?: ReplyScope;
   createdAt: string;
   liked: boolean;
   saved: boolean;
@@ -276,6 +284,7 @@ export interface CreatePostPayload {
   /** 隐藏这篇帖子的获赞数与浏览量 */
   hideCounts?: boolean;
   commentsDisabled?: boolean;
+  replyScope?: ReplyScope;
   shareThreads?: boolean;
   autoThreads?: boolean;
   altText?: string;

@@ -7,28 +7,29 @@
   --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
   --font-serif: Georgia, 'Times New Roman', serif;
 
-  /* 深色（默认）：与 theme.ts 的 fallback 一致 */
-  --uc-bg: #030303;
-  --uc-fg: #eeebe1;
+  /* 深色（默认）：参照 Threads 纯净中性深色与高对比冷白字体 */
+  --uc-bg: #0a0a0a;
+  --uc-fg: #f3f5f7;
   --uc-strong: #ffffff;
-  --uc-card: #090909;
-  --uc-elevated: #121212;
-  --uc-accent: #161616;
-  --uc-input: #1b1b1b;
-  --uc-muted: #a09f94;
-  --uc-border: #242424;
-  --uc-border-strong: #4d4d4d;
+  --uc-card: #101010;
+  --uc-elevated: #181818;
+  --uc-accent: #1e1e1e;
+  --uc-input: #1e1e1e;
+  --uc-muted: #828282;
+  --uc-action: #b5b5b5;
+  --uc-border: #262626;
+  --uc-border-strong: #3a3a3a;
   /* 纯黑白规则：暗色主按钮白底黑字（2026-12-03 弃用酸性黄绿 #c5e95c） */
   --uc-primary: #ffffff;
   --uc-primary-fg: #0a0a0a;
-  --uc-destructive: #dc5b37;
+  --uc-destructive: #ff3b45;
   --uc-rust: #e07144;
-  --uc-menu-bg: #242424;
-  --uc-menu-border: #3a3a3a;
-  --uc-menu-pressed: #333333;
-  --uc-menu-divider: #3a3a3a;
-  --uc-menu-segment: #1a1a1a;
-  --uc-menu-selected: #3c3c3c;
+  --uc-menu-bg: #181818;
+  --uc-menu-border: #2c2c2c;
+  --uc-menu-pressed: #262626;
+  --uc-menu-divider: #282828;
+  --uc-menu-segment: #101010;
+  --uc-menu-selected: #2c2c2c;
   --uc-switch-track: #4a4a4a;
   --uc-switch-thumb: #ffffff;
   /* 悬停卡片按钮（暗色）：关注白底黑字、发消息深底描边 */
@@ -52,6 +53,7 @@
   --uc-accent: #f0f0f0;
   --uc-input: #f5f5f5;
   --uc-muted: #737373;
+  --uc-action: #555555;
   --uc-border: #e6e6e6;
   --uc-border-strong: #cfcfcf;
   --uc-primary: #0a0a0a;
@@ -232,7 +234,16 @@ textarea:-webkit-autofill {
   font-display: swap;
 }
 
-/* 隐藏 Web 端原生滚动条，保持干净的界面 */
+/* 隐藏 Web 端原生滚动条，保持干净的界面；统一抗锯齿与基础底色 */
+html,
+body {
+  background-color: var(--uc-bg);
+  color: var(--uc-fg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
 html,
 body,
 #root {
@@ -319,6 +330,33 @@ body::-webkit-scrollbar,
 [data-testid='side-menu-backdrop'],
 [data-testid='side-menu-backdrop-closing'] {
   cursor: default;
+}
+[data-testid='side-menu-trigger'],
+[data-testid='side-menu-row'] {
+  cursor: pointer;
+  outline: none !important;
+}
+[data-testid='side-menu-trigger'] {
+  border-radius: 999px;
+  transition: background-color 140ms ease;
+}
+[data-testid='side-menu-trigger']:hover {
+  background-color: var(--uc-elevated);
+}
+[data-testid='side-menu-row'] {
+  border-radius: 10px;
+  margin-inline: 8px;
+  padding-inline: 10px !important;
+  transition: background-color 120ms ease;
+}
+[data-testid='side-menu-row']:hover {
+  background-color: var(--uc-menu-pressed);
+}
+/* 鼠标点击不显示浏览器默认的方形白框，保留键盘 Tab 可访问性 */
+*:focus:not(:focus-visible),
+[data-testid='composer-sheet'] *:focus {
+  outline: none !important;
+  box-shadow: none !important;
 }
 [data-testid='side-menu-backdrop'] {
   animation: side-menu-backdrop-in 180ms ease-out both;

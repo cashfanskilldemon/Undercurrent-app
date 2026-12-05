@@ -43,15 +43,7 @@ export default function LoginScreen() {
   };
 
   return (
-    <AuthShell
-      title="登录"
-      subtitle="用你的账号进入 Undercurrent"
-      footer={
-        <Text style={styles.footer}>
-          演示账号：admin / cashfans03{'\n'}
-          未登录时只能停留在登录相关页面
-        </Text>
-      }>
+    <AuthShell title="登录">
       <TextInput
         value={account}
         onChangeText={(v) => {
@@ -171,5 +163,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   ghostText: { fontSize: 14.5, fontWeight: '600', color: colors.foreground },
-  footer: { ...type.caption, color: colors.mutedForeground, textAlign: 'center', lineHeight: 19 },
 });

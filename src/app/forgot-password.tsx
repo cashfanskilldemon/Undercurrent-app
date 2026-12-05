@@ -101,7 +101,6 @@ export default function ForgotPasswordScreen() {
   return (
     <AuthShell
       title="重置密码"
-      subtitle="用注册邮箱接收验证码"
       footer={
         <Pressable onPress={() => router.replace('/login')} style={styles.backLogin}>
           <Text style={styles.backLoginText}>返回登录</Text>

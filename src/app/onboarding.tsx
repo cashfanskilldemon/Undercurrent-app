@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
 import { ArrowRight, Check, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -165,6 +166,12 @@ export default function OnboardingScreen() {
     load();
   }, [load]);
 
+  const selectedArtistSet = useMemo(() => new Set(artistIds), [artistIds]);
+
+  const toggleArtist = useCallback((id: number) => {
+    setArtistIds((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
+  }, []);
+
   const toggle = <T,>(list: T[], value: T, setList: (next: T[]) => void) => {
     setList(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
   };
@@ -317,7 +324,9 @@ export default function OnboardingScreen() {
     <View style={styles.screen}>
       {/* 最底层涂鸦底纹：五线谱/音符/贴纸线稿 + 圆体品牌字，整体压淡，不接事件 */}
       {isWeb ? (
-        <View pointerEvents="none" style={styles.graffiti}>
+        <View
+          pointerEvents="none"
+          style={[styles.graffiti, { willChange: 'transform', contain: 'strict' } as any]}>
           <View
             style={
               [
@@ -442,8 +451,8 @@ export default function OnboardingScreen() {
               <View style={styles.artistRows}>
                 <ArtistRows
                   rows={artistRows}
-                  artistIds={artistIds}
-                  onToggle={(id) => toggle(artistIds, id, setArtistIds)}
+                  selectedSet={selectedArtistSet}
+                  onToggle={toggleArtist}
                 />
               </View>
             ) : (
@@ -452,8 +461,8 @@ export default function OnboardingScreen() {
                   <ArtistCard
                     key={a.id}
                     artist={a}
-                    on={artistIds.includes(a.id)}
-                    onPress={() => toggle(artistIds, a.id, setArtistIds)}
+                    on={selectedArtistSet.has(a.id)}
+                    onToggle={toggleArtist}
                   />
                 ))}
               </View>
@@ -600,33 +609,47 @@ export default function OnboardingScreen() {
   );
 }
 
-/** 一行的滚动状态：全放 ref，逐帧只写 scrollLeft，不触发 React 渲染 */
+const wrapCycle = (val: number, cycle: number) =>
+  cycle > 0 ? ((val % cycle) + cycle) % cycle : 0;
+
+const WEB_ROW_VIEWPORT_STYLE = {
+  touchAction: 'pan-y',
+  contain: 'layout style paint',
+  cursor: 'grab',
+} as any;
+
+const WEB_ROW_TRACK_STYLE = {
+  width: 'max-content',
+  willChange: 'transform',
+} as any;
+
+/** 一行的滚动状态：全放 ref，Web 端逐帧改 GPU transform，不触发 React 渲染与 scroll 事件 */
 type RowDriver = {
   x: number;
+  vx: number;
   max: number;
   dir: number;
   paused: boolean;
-  /** 拖动/滚轮结束后 200ms 内不自动滚，给惯性一个缓冲 */
+  visible: boolean;
+  /** 拖动/滚轮结束后短暂暂停自动轮播，给惯性一个缓冲 */
   resumeAt: number;
-  /** 一组艺人的总宽度（60 × 170），位置对它取模就能无缝接回开头 */
+  /** 一组艺人的总宽度（N × (175 + 13)），位置对它取模就能双向无缝循环 */
   cycle: number;
-  /** 上次真正写进 DOM 的整像素位置，相同就跳过这次写入 */
-  written: number;
-  scrollTo: (x: number) => void;
+  applyX: (x: number) => void;
 };
 
 /**
- * 宽屏艺人分行：一行一个流派，行内自动缓慢来回滑动，相邻行方向相反。
- * 全页面只跑一个 requestAnimationFrame，逐帧调各行的 scrollTo，不 setState；
- * 鼠标拖动时暂停该行，松手后继续；拖动后的点击用时间窗吞掉，避免误选。
+ * 宽屏艺人分行：一行一个流派，行内自动缓慢双向循环，相邻行方向相反。
+ * 全页面只跑一个 requestAnimationFrame，只更新可见行的 GPU translate3d，不 setState、不写 scrollLeft；
+ * 鼠标/触控拖动与滚轮横滑均支持左右无限循环，拖动后的点击用时间窗吞掉，避免误选。
  */
 function ArtistRows({
   rows,
-  artistIds,
+  selectedSet,
   onToggle,
 }: {
   rows: [string, Artist[]][];
-  artistIds: number[];
+  selectedSet: Set<number>;
   onToggle: (id: number) => void;
 }) {
   const drivers = useRef<RowDriver[]>([]);
@@ -641,13 +664,18 @@ function ArtistRows({
     const tick = (now: number) => {
       const dt = Math.min(2.5, Math.max(0.4, (now - last) / 16.7));
       last = now;
-      for (const driver of drivers.current) {
-        if (!driver || driver.paused || now < driver.resumeAt || driver.max <= 0) continue;
-        // 内容渲染两遍，位置对 cycle 取模即可无缝循环：到最右端会接回最左端，不回头
-        if (driver.cycle > 0) {
-          driver.x = (((driver.x + driver.dir * 0.38 * dt) % driver.cycle) + driver.cycle) % driver.cycle;
+      for (const d of drivers.current) {
+        if (!d || d.paused || !d.visible || d.cycle <= 0) continue;
+        if (Math.abs(d.vx) > 0.15) {
+          d.x = wrapCycle(d.x + d.vx * dt, d.cycle);
+          d.vx *= Math.pow(0.92, dt);
+          d.applyX(d.x);
+          continue;
         }
-        driver.scrollTo(driver.x);
+        d.vx = 0;
+        if (now < d.resumeAt) continue;
+        d.x = wrapCycle(d.x + d.dir * 0.42 * dt, d.cycle);
+        d.applyX(d.x);
       }
       raf = requestAnimationFrame(tick);
     };
@@ -664,7 +692,7 @@ function ArtistRows({
           register={register}
           category={category}
           artists={artists}
-          artistIds={artistIds}
+          selectedSet={selectedSet}
           onToggle={onToggle}
         />
       ))}
@@ -672,62 +700,97 @@ function ArtistRows({
   );
 }
 
-function ArtistRow({
+const ArtistRow = memo(function ArtistRow({
   index,
   register,
   category,
   artists,
-  artistIds,
+  selectedSet,
   onToggle,
 }: {
   index: number;
   register: (index: number, driver: RowDriver | null) => void;
   category: string;
   artists: Artist[];
-  artistIds: number[];
+  selectedSet: Set<number>;
   onToggle: (id: number) => void;
 }) {
   const scrollRef = useRef<any>(null);
   const wrapRef = useRef<any>(null);
+  const trackRef = useRef<any>(null);
   const dragUntilRef = useRef(0);
-  const initedRef = useRef(false);
+  const [copyCount, setCopyCount] = useState(2);
+  const cycleLen = artists.length * (ARTIST_ROW_WIDTH + ARTIST_ROW_GAP);
+
   const driver = useRef<RowDriver>({
     x: 0,
+    vx: 0,
     max: 0,
     dir: index % 2 === 0 ? 1 : -1,
     paused: false,
+    visible: true,
     resumeAt: 0,
-    cycle: 0,
-    written: -1,
-    // Web 上直接写 scrollLeft，绕开 scrollTo 可能的平滑滚动动画；原生端仍用 scrollTo。
-    // 按整像素写并去重：0.38px/帧的位移大约只有 23 次/帧真正落 DOM，省掉大半写入。
-    scrollTo: (x) => {
-      const px = Math.round(x);
-      if (px === driver.current.written) return;
-      driver.current.written = px;
+    cycle: cycleLen,
+    applyX: (x) => {
+      const d = driver.current;
+      const wx = wrapCycle(x, d.cycle);
+      d.x = wx;
+      if (Platform.OS === 'web') {
+        const track: any = trackRef.current;
+        if (track?.style) {
+          track.style.transform = `translate3d(${-wx.toFixed(2)}px, 0, 0)`;
+        }
+        return;
+      }
       const node: any = scrollRef.current;
-      if (!node) return;
-      if ('scrollLeft' in node) node.scrollLeft = px;
-      else node.scrollTo?.({ x: px, animated: false });
+      node?.scrollTo?.({ x: Math.round(wx), animated: false });
     },
   });
+
+  useEffect(() => {
+    const d = driver.current;
+    d.cycle = cycleLen;
+    if (cycleLen > 0) {
+      d.x = wrapCycle(d.x, cycleLen);
+      d.applyX(d.x);
+    }
+  }, [cycleLen]);
 
   useEffect(() => {
     register(index, driver.current);
     return () => register(index, null);
   }, [index, register]);
 
+  // 视口裁剪：滚出可见区上下 150px 外的行暂停逐帧写入，减少非可见区域合成开销
+  useEffect(() => {
+    const node: any = wrapRef.current;
+    if (Platform.OS !== 'web' || !node || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          driver.current.visible = entry.isIntersecting;
+        }
+      },
+      { rootMargin: '150px 0px' },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, []);
+
   /**
-   * 用原生 pointer 事件做拖动：PanResponder 在 Web 上经常被子卡片 / img 抢走，
-   * 用户真实鼠标拖不动；pointer capture 能保证按下后整段拖动都落到这一行。
+   * 用原生 pointer + wheel 事件做拖动与横滑：
+   * 位置始终按 cycle 取模，支持左右双向无限循环，划到最左或最右都不会卡死。
    */
   useEffect(() => {
     const node: any = wrapRef.current;
-    if (!node) return;
+    if (Platform.OS !== 'web' || !node) return;
     let pressed = false;
     let dragging = false;
     let startX = 0;
     let startScroll = 0;
+    let lastClientX = 0;
+    let lastTime = 0;
+    let vel = 0;
 
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return;
@@ -735,121 +798,162 @@ function ArtistRow({
       dragging = false;
       startX = e.clientX;
       startScroll = driver.current.x;
+      lastClientX = e.clientX;
+      lastTime = performance.now();
+      vel = 0;
+      driver.current.vx = 0;
       driver.current.paused = true;
-      // 不能在按下时 setPointerCapture：捕获会把 click 重定向到容器，艺人卡就选不中了。
-      // 用 window 上的 move/up 接住整段拖动即可。
     };
     const move = (e: PointerEvent) => {
       if (!pressed) return;
       const dx = e.clientX - startX;
       if (!dragging && Math.abs(dx) < 6) return;
-      dragging = true;
+      if (!dragging) {
+        dragging = true;
+        if (node.style) node.style.cursor = 'grabbing';
+      }
       e.preventDefault();
-      const next = Math.max(0, Math.min(driver.current.max, startScroll - dx));
-      driver.current.x = next;
-      driver.current.scrollTo(next);
+      const now = performance.now();
+      const dtMs = Math.max(4, now - lastTime);
+      const instantV = (e.clientX - lastClientX) / dtMs;
+      vel = vel * 0.4 + instantV * 0.6;
+      lastClientX = e.clientX;
+      lastTime = now;
+      const d = driver.current;
+      const next = wrapCycle(startScroll - dx, d.cycle);
+      d.applyX(next);
       dragUntilRef.current = Date.now() + 220;
     };
-    const up = (e: PointerEvent) => {
+    const up = () => {
       if (!pressed) return;
       pressed = false;
-      if (dragging) dragUntilRef.current = Date.now() + 220;
-      dragging = false;
+      if (node.style) node.style.cursor = 'grab';
       const d = driver.current;
-      // 拖到第二遍时折回第一遍的同一位置（内容重复，视觉上无跳变）
-      if (d.cycle > 0 && d.x >= d.cycle) {
-        d.x = d.x % d.cycle;
-        d.scrollTo(d.x);
+      if (dragging) {
+        dragUntilRef.current = Date.now() + 220;
+        const fling = -vel * 16.7;
+        d.vx = Math.abs(fling) > 1.2 ? Math.max(-42, Math.min(42, fling)) : 0;
+        d.resumeAt = performance.now() + 200;
+      } else {
+        d.vx = 0;
+        d.resumeAt = performance.now() + 120;
       }
+      dragging = false;
       d.paused = false;
-      d.resumeAt = performance.now() + 200;
+    };
+    const onWheel = (e: WheelEvent) => {
+      const d = driver.current;
+      if (d.cycle <= 0) return;
+      const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || (e.shiftKey && e.deltaY !== 0);
+      if (!horiz) return;
+      e.preventDefault();
+      const delta = Math.abs(e.deltaX) >= Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      d.vx = 0;
+      d.applyX(d.x + delta);
+      d.resumeAt = performance.now() + 260;
     };
 
     node.addEventListener('pointerdown', down);
+    node.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     return () => {
       node.removeEventListener('pointerdown', down);
+      node.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
     };
   }, []);
 
+  const handleCardPress = useCallback(
+    (id: number) => {
+      if (Date.now() >= dragUntilRef.current) onToggle(id);
+    },
+    [onToggle],
+  );
+
+  const copies = useMemo(() => Array.from({ length: copyCount }, (_, i) => i), [copyCount]);
+
   return (
     <View style={styles.artistRow}>
       <View style={styles.artistRowHead}>
         <Text style={styles.artistRowTitle}>{category}</Text>
       </View>
-      <View ref={wrapRef} testID="artist-row-drag">
-        <ScrollView
-          ref={scrollRef}
-          testID="artist-row-scroll"
-          horizontal
-          showsHorizontalScrollIndicator={false}
+      {Platform.OS === 'web' ? (
+        <View
+          ref={wrapRef}
+          testID="artist-row-drag"
           onLayout={(e) => {
             const viewport = e.nativeEvent.layout.width;
-            const cycle = artists.length * (ARTIST_ROW_WIDTH + ARTIST_ROW_GAP); // 卡宽 + 间距
-            const node: any = scrollRef.current;
-            const d = driver.current;
-            d.cycle = cycle;
-            d.max = Math.max(0, (node?.scrollWidth ?? cycle * 2 + 96) - viewport);
-            if (!initedRef.current && cycle > 0) {
-              initedRef.current = true;
-              // 偶数行从 0 开始，奇数行从 cycle 开始（视觉上等价于 0，但方向相反）
-              d.x = d.dir > 0 ? 0 : cycle;
-              d.scrollTo(d.x);
+            if (cycleLen > 0 && viewport > 0) {
+              const needed = Math.max(2, Math.ceil(viewport / cycleLen) + 1);
+              if (needed !== copyCount) setCopyCount(needed);
             }
           }}
-          onScroll={(e) => {
-            // 浏览器把 scrollLeft 取整，逐帧回写会把小数增量吃掉；
-            // 只在用户滚轮/触控板大幅改动时才接管位置
-            const actual = e.nativeEvent.contentOffset.x;
-            if (Math.abs(actual - driver.current.x) > 8) {
-              driver.current.x = actual;
-              driver.current.resumeAt = performance.now() + 200;
-            }
-          }}
-          contentContainerStyle={styles.artistRowScroll}>
-          {/* 渲染两遍：第二遍只是循环用的“接尾”，位置对 cycle 取模后看不出跳变 */}
-          {[0, 1].flatMap((copy) =>
-            artists.map((a) => (
-              <ArtistCard
-                key={`${a.id}-${copy}`}
-                artist={a}
-                row
-                on={artistIds.includes(a.id)}
-                onPress={() => {
-                  if (Date.now() >= dragUntilRef.current) onToggle(a.id);
-                }}
-              />
-            ))
-          )}
-        </ScrollView>
-      </View>
+          style={[styles.artistRowViewport, WEB_ROW_VIEWPORT_STYLE]}>
+          <View
+            ref={trackRef}
+            testID="artist-row-scroll"
+            style={[styles.artistRowScroll, WEB_ROW_TRACK_STYLE]}>
+            {copies.flatMap((copy) =>
+              artists.map((a) => (
+                <ArtistCard
+                  key={`${a.id}-${copy}`}
+                  artist={a}
+                  row
+                  on={selectedSet.has(a.id)}
+                  onToggle={handleCardPress}
+                />
+              )),
+            )}
+          </View>
+        </View>
+      ) : (
+        <View ref={wrapRef} testID="artist-row-drag">
+          <ScrollView
+            ref={scrollRef}
+            testID="artist-row-scroll"
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.artistRowScroll}>
+            {copies.flatMap((copy) =>
+              artists.map((a) => (
+                <ArtistCard
+                  key={`${a.id}-${copy}`}
+                  artist={a}
+                  row
+                  on={selectedSet.has(a.id)}
+                  onToggle={handleCardPress}
+                />
+              )),
+            )}
+          </ScrollView>
+        </View>
+      )}
     </View>
   );
-}
+});
 
 /** 艺人卡：网易云抓的实拍头像 + 艺名 + 流派，选中后整卡反色并打勾 */
-function ArtistCard({
+const ArtistCard = memo(function ArtistCard({
   artist,
   on,
-  onPress,
+  onToggle,
   large = false,
   row = false,
 }: {
   artist: Artist;
   on: boolean;
-  onPress: () => void;
+  onToggle: (id: number) => void;
   large?: boolean;
   row?: boolean;
 }) {
   const size = large ? 76 : row ? 70 : 60;
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => onToggle(artist.id)}
       style={[
         styles.artistCard,
         large && styles.artistCardWide,
@@ -862,19 +966,23 @@ function ArtistCard({
         </View>
       ) : null}
       {artist.avatar ? (
-        <Image
-          source={{ uri: `${API_BASE}${artist.avatar}` }}
-          style={[styles.artistPhoto, { width: size, height: size, borderRadius: size / 2 }]}
-        />
+        <View pointerEvents="none">
+          <Image
+            source={{ uri: `${API_BASE}${artist.avatar}` }}
+            style={[styles.artistPhoto, { width: size, height: size, borderRadius: size / 2 }]}
+          />
+        </View>
       ) : (
-        <Avatar name={artist.name} hue={(artist.neteaseId ?? 0) % 360} size={size} />
+        <View pointerEvents="none">
+          <Avatar name={artist.name} hue={(artist.neteaseId ?? 0) % 360} size={size} />
+        </View>
       )}
       <Text style={[styles.artistName, large && styles.artistNameWide, on && styles.textOn]} numberOfLines={1}>
         {artist.name}
       </Text>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
@@ -1073,9 +1181,10 @@ const styles = StyleSheet.create({
   /** 宽屏艺人：按流派一行一条，每条内部横向滑动 */
   artistRows: { gap: 28, marginTop: 28 },
   artistRow: { width: '100%', userSelect: 'none' },
+  artistRowViewport: { width: '100%', overflow: 'hidden' },
   artistRowHead: { flexDirection: 'row', alignItems: 'baseline', gap: 13, marginBottom: 13 },
   artistRowTitle: { fontSize: 20, fontWeight: '700', color: colors.foreground },
-  artistRowScroll: { flexDirection: 'row', gap: ARTIST_ROW_GAP, paddingRight: 96 },
+  artistRowScroll: { flexDirection: 'row', gap: ARTIST_ROW_GAP },
 
   /** 宽屏选项：更高的胶囊、更大的字 */
   chipsWide: { gap: 12, marginTop: 28 },

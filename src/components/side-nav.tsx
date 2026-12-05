@@ -16,7 +16,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,7 +25,7 @@ import { SideMenu } from '@/components/side-menu';
 import { colors, radius, space } from '@/constants/theme';
 import { useComposer } from '@/lib/composer';
 import { useSession } from '@/lib/session';
-import { SIDE_NAV_WIDTH } from '@/lib/use-breakpoint';
+import { SIDE_NAV_WIDTH, useBreakpoint } from '@/lib/use-breakpoint';
 import { useUnreadCount } from '@/lib/unread';
 
 const NAV = [
@@ -144,21 +143,22 @@ export function SideNav() {
   const { openComposer } = useComposer();
   const { userId } = useSession();
   const unread = useUnreadCount();
-  const { width } = useWindowDimensions();
-  /** 80px 栏放不下英文标，让它伸到导航右侧的空白里；窗口窄到会把内容压住时隐藏 */
-  const showWordmark = width >= 1400;
+  const { width, height, sideNavWidth } = useBreakpoint();
+  /** 品牌文字标伸到导航右侧空白里；仅在足够宽的桌面显示，避免压到中列 */
+  const showWordmark = width >= 1440;
+  const compactH = height < 720;
 
   const loggedIn = userId != null;
   const meActive = pathname === '/me' || pathname.startsWith('/me/');
 
   return (
-    <View style={[styles.nav, { paddingTop: Math.max(insets.top, 20) }]}>
+    <View style={[styles.nav, { width: sideNavWidth, paddingTop: Math.max(insets.top, compactH ? 14 : 20) }]}>
       <Pressable
         onPress={() => router.push('/')}
-        style={styles.logoBtn}
+        style={[styles.logoBtn, { width: sideNavWidth, marginBottom: compactH ? space.sm : space.lg }]}
         accessibilityLabel="UNDERCURRENT 首页">
-        {/* 横向锁定：波浪标居中于 80px 栏，英文标挂在右侧空白里 */}
-        <View style={styles.brandRow} pointerEvents="none">
+        {/* 横向锁定：波浪标居中于左栏，英文标挂在右侧空白里 */}
+        <View style={[styles.brandRow, { paddingLeft: Math.round((sideNavWidth - 34) / 2) }]} pointerEvents="none">
           <Logo size={34} />
           {showWordmark ? (
             <Text style={[styles.brandText, Platform.OS === 'web' && styles.brandTextWeb]} numberOfLines={1}>
@@ -170,8 +170,8 @@ export function SideNav() {
 
       {/* LOGO 旁的菜单：外观 / 声音 / 设置 / 报告问题 / 退出 */}
       <SideMenu
-        left={showWordmark ? 205 : 66}
-        top={Math.max(insets.top, 20) + 5}
+        left={showWordmark ? sideNavWidth + 125 : sideNavWidth - 14}
+        top={Math.max(insets.top, compactH ? 14 : 20) + 5}
       />
 
       <View style={styles.menuArea}>
