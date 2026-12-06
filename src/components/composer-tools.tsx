@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, ChevronUp, Crop, Image as ImageIcon, MapPin, Music2, Play, Plus, Search, Smile, Upload, UserPlus, X, ZoomIn } from 'lucide-react-native';
 import { createElement, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { RegionPicker } from '@/components/region-picker';
@@ -104,14 +104,13 @@ function PubSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
       style: {
         width: 40, height: 23, borderRadius: 12, boxSizing: 'border-box', padding: 2,
         display: 'flex', alignItems: 'center', flexShrink: 0, cursor: 'pointer',
-        /* 黑白：开启态 cream 反色（轨道 cream、滑块深色），关掉荧光绿 */
-        backgroundColor: on ? colors.foreground : colors.switchTrack,
+        backgroundColor: on ? colors.primary : colors.switchTrack,
         transition: 'background-color 160ms ease',
       },
     }, createElement('div', {
       style: {
         width: 19, height: 19, borderRadius: 10,
-        backgroundColor: on ? '#101010' : '#dedcd2',
+        backgroundColor: on ? colors.primaryForeground : colors.switchThumb,
         transform: `translateX(${on ? 17 : 0}px)`,
         transition: 'transform 160ms cubic-bezier(0.22,1,0.36,1), background-color 160ms ease',
         willChange: 'transform',
@@ -251,6 +250,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
    * 所有图片的有序数组（顺序即发帖顺序，不因选图而变）。
    * dataUrl 用于预览/裁剪；上传成功后写回 path。
    */
+  const { width: winW, height: winH } = useWindowDimensions();
+  const pubPanelW = winW < 960 ? Math.max(250, Math.min(310, Math.round(winW * 0.36))) : 340;
+  const maxHStage = Math.max(320, Math.round((winH - 48) * 0.92) - 62);
+  const maxWStage = winW >= 640 ? Math.max(300, winW - 48 - pubPanelW) : Math.max(280, winW - 32);
+  const stageSize = Math.min(680, maxHStage, maxWStage);
+  const stageH = stageSize;
+  const fullW = stageSize + pubPanelW;
+  const halfPanel = pubPanelW / 2;
   const [photos, setPhotos] = useState<Photo[]>([]);
   /** 当前正在编辑的那张在 photos 中的索引；点缩略图只改它，不动数组顺序 */
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -338,17 +345,17 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     return () => { alive = false; };
   }, [preview, current?.kind]);
 
-  /** 是否原版模式：不画裁剪框，但图片依旧 cover 铺满整个窗口 */
+  /** 是否原版模式：保留图片原始宽高比完整适配显示，不切边 */
   const isRaw = ratio === null;
-  /** 裁剪框宽高比（选了比例才有框） */
-  const frameRatio = ratio ?? 1;
-  /** 裁剪框：画布内最大内接矩形，居中；原版=整块画布（不渲染框） */
-  const fW = isRaw || !canvas.w || !canvas.h ? canvas.w : Math.min(canvas.w, canvas.h * frameRatio);
-  const fH = isRaw ? canvas.h : fW / frameRatio;
+  /** 裁剪框宽高比：原版取图片自身比例，选定比例按指定值 */
+  const frameRatio = ratio ?? (natural && natural.h > 0 ? natural.w / natural.h : 1);
+  /** 裁剪框：画布内最大内接矩形，居中 */
+  const fW = !canvas.w || !canvas.h ? canvas.w : Math.min(canvas.w, canvas.h * frameRatio);
+  const fH = fW / frameRatio;
   const fX = (canvas.w - fW) / 2;
   const fY = (canvas.h - fH) / 2;
-  /** 图片按 cover 铺满画布；zoom 在此基础上放大（1 起，只允许放大不允许缩小露边） */
-  const baseScale = natural && canvas.w > 0 ? Math.max(canvas.w / natural.w, canvas.h / natural.h) : 0;
+  /** 图片按 cover 铺满裁剪框（原版下 fW:fH 等于原图比例，即完整显示原图不裁切） */
+  const baseScale = natural && fW > 0 ? Math.max(fW / natural.w, fH / natural.h) : 0;
   const scale = baseScale * zoom;
   const dispW = natural ? natural.w * scale : 0;
   const dispH = natural ? natural.h * scale : 0;
@@ -465,7 +472,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   /** 发布页翻图轨道：Web 走浏览器 CSS transition（合成器插值，JS 零逐帧），原生走 Animated。
    *  RN Web 的 Animated 没有 native driver，实为 JS 逐帧 setState，每帧都要 reconcile
    *  整棵发布页子树（图片 + 表单），16ms 内跑不完就掉帧 —— 这是「不丝滑」的根因。 */
-  const PUB_SLIDE_W = 720;
+  const PUB_SLIDE_W = stageSize;
   const pubTrack = useRef(new Animated.Value(0)).current;
   const pubTracked = useRef(false);
   const trackEl = useRef<any>(null);
@@ -543,10 +550,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const PUB_OPEN_MS = 300;
   const PUB_CLOSE_MS = 240;
   const [pubOpen, setPubOpen] = useState(false);   // Web：发布栏是否展开
-  const pubX = useRef(new Animated.Value(-340)).current;   // 原生专用
+  const pubX = useRef(new Animated.Value(-pubPanelW)).current;   // 原生专用
   const pubLeaving = useRef(false);
   const pubAnim = useRef<Animated.CompositeAnimation | null>(null);
-  const pubSheetW = pubX.interpolate({ inputRange: [-340, 0], outputRange: [730, 1060] });
+  const pubSheetW = pubX.interpolate({ inputRange: [-pubPanelW, 0], outputRange: [stageSize, fullW] });
 
   const enterPublish = (idx: number) => {
     pubAnim.current?.stop();
@@ -562,7 +569,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         setStage('publish');
       }));
     } else {
-      pubX.setValue(-340);
+      pubX.setValue(-pubPanelW);
       setStage('publish');
     }
   };
@@ -572,10 +579,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       return;
     }
     if (stage !== 'publish') { pubLeaving.current = false; return; }
-    pubX.setValue(-340);
+    pubX.setValue(-pubPanelW);
     pubAnim.current = Animated.timing(pubX, { toValue: 0, duration: PUB_OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true });
     pubAnim.current.start();
-  }, [stage, pubX]);
+  }, [stage, pubX, pubPanelW]);
   /** 返回图片页：发布栏滑回图片右缘（Web 靠 CSS 过渡），结束后再切阶段 */
   const backFromPublish = () => {
     if (pubLeaving.current) return;
@@ -586,7 +593,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       return;
     }
     pubAnim.current?.stop();
-    pubAnim.current = Animated.timing(pubX, { toValue: -340, duration: PUB_CLOSE_MS, easing: Easing.in(Easing.cubic), useNativeDriver: true });
+    pubAnim.current = Animated.timing(pubX, { toValue: -pubPanelW, duration: PUB_CLOSE_MS, easing: Easing.in(Easing.cubic), useNativeDriver: true });
     pubAnim.current.start(({ finished }) => { if (finished) setStage('add'); });
   };
 
@@ -665,13 +672,16 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         enterPublish(currentIdx);
         return;
       }
-      const area = {
-        sx: (fX - offset.x) / scale,
-        sy: (fY - offset.y) / scale,
-        sw: fW / scale,
-        sh: fH / scale,
-      };
-      const cropped = await cropImageDataUrl(preview, ratio, area);
+      const keepRaw = isRaw && zoom === 1;
+      const area = keepRaw
+        ? undefined
+        : {
+            sx: (fX - offset.x) / scale,
+            sy: (fY - offset.y) / scale,
+            sw: fW / scale,
+            sh: fH / scale,
+          };
+      const cropped = keepRaw ? preview : await cropImageDataUrl(preview, ratio, area);
       const res = await uploadDataUrl('/api/composer/image', cropped, fileName);
       if (!(res.ok && res.path)) {
         setError(res.error ?? '上传失败');
@@ -695,6 +705,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     setRatio(null);
     setNatural(null);
     setShowRatio(false);
+    setShowZoom(false);
+    setZoom(1);
+    setShowThumbs(true);
     setOffset({ x: 0, y: 0 });
   };
 
@@ -775,7 +788,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const trackWidth = PUB_SLIDE_W * picked.length;
     // 图片全部预渲染：翻页时目标图已在合成层里，不会「先滑到黑再出图」；视频仍只在当前页挂载
     const slides = picked.map((p, i) => (
-      <View key={`${p}-${i}`} style={s.publishSlide}>
+      <View key={`${p}-${i}`} style={[s.publishSlide, { width: stageSize }]}>
         {isVideoPath(p) ? (
           i === activeIdx ? (
             <WebVideo
@@ -790,7 +803,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           <RNImage
             source={{ uri: p.startsWith('http') ? p : `${API_BASE}${p}` }}
             style={s.publishImage}
-            resizeMode="cover"
+            resizeMode="contain"
           />
         )}
       </View>
@@ -993,8 +1006,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     );
 
     const publishLayer = (
-        <View style={s.publishBody}>
-          <View style={s.publishPreview}>
+        <View style={[s.publishBody, { height: stageH, width: fullW }]}>
+          <View style={[s.publishPreview, { width: stageSize }]}>
             {picked.length ? trackNode : null}
             {picked.length > 1 ? (
               <View style={s.publishPager}>
@@ -1014,16 +1027,16 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
               </View>
             ) : null}
           </View>
-          <View style={s.publishPanelClip}>
+          <View style={[s.publishPanelClip, { width: pubPanelW }]}>
             {Platform.OS === 'web' ? (
               <div style={{
                 /* 原生 div 不吃 RN 的 paddingHorizontal / borderLeftStyle，必须写成显式 CSS；
-                   高度锁 100%（680）并 overflow-y:auto——设置项比可视区高，右栏自己滚 */
+                   高度锁 100% 并 overflow-y:auto——设置项比可视区高，右栏自己滚 */
                 display: 'flex',
                 flexDirection: 'column',
                 boxSizing: 'border-box',
                 height: '100%',
-                width: 340,
+                width: pubPanelW,
                 borderLeftWidth: 1,
                 borderLeftStyle: 'solid',
                 borderLeftColor: colors.border,
@@ -1031,14 +1044,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                 overflowX: 'hidden',
                 scrollbarWidth: 'thin',
                 scrollbarColor: 'rgba(255,255,255,0.16) transparent',
-                transform: `translateX(${pubOpen ? 0 : 340}px)`,
+                transform: `translateX(${pubOpen ? 0 : pubPanelW}px)`,
                 transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
                 willChange: 'transform',
               }}>
                 {panelContent}
               </div>
             ) : (
-              <Animated.View style={[s.publishPanel, { transform: [{ translateX: pubX }] }]}>
+              <Animated.View style={[s.publishPanel, { width: pubPanelW, transform: [{ translateX: pubX }] }]}>
                 <ScrollView showsVerticalScrollIndicator={false}>{panelContent}</ScrollView>
               </Animated.View>
             )}
@@ -1050,8 +1063,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   // 发布页不受此拦截：发布页走常驻双面板，不能被 loading 的独立 Modal 顶掉
   if (stage !== 'publish' && preview && current?.kind === 'image' && !natural) {
     return (
-      <Sheet title="裁剪" onClose={onClose} center onBack={closeCrop}>
-        <View style={s.cropLoading}>
+      <Sheet title="裁剪" onClose={onClose} center boxStyle={{ width: stageSize }} onBack={closeCrop}>
+        <View style={[s.cropLoading, { height: stageH }]}>
           <ActivityIndicator color={colors.foreground} />
         </View>
       </Sheet>
@@ -1061,8 +1074,8 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   // 未选图 → 拖放层（已有成图时右下显示缩略图 + 完成）
   if (!preview) {
     return (
-      <Sheet title="创建新帖子" onClose={onClose} center>
-        <View style={s.imagePanel}>
+      <Sheet title="创建新帖子" onClose={onClose} center boxStyle={{ width: stageSize }}>
+        <View style={[s.imagePanel, { height: stageH }]}>
           <View style={s.imageDropWrap}>
             <Pressable onPress={choose} style={s.dropZone}>
               <View style={s.dropIcons}>
@@ -1104,9 +1117,9 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
 
   // 已选图 → 裁剪页：深色画布 + 可拖动图片，左下按钮展开比例菜单
   const cropLayer = (
-      <View style={s.imagePanel}>
+      <View style={[s.imagePanel, { height: stageH }]}>
         <View
-          style={s.cropCanvas}
+          style={[s.cropCanvas, { height: stageH }]}
           onLayout={(e) => {
             const { width, height } = e.nativeEvent.layout;
             setCanvas({ w: Math.max(120, width), h: Math.max(120, height) });
@@ -1241,23 +1254,19 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
    */
   const publishing = stage === 'publish';
   const webBox = Platform.OS === 'web' ? {
-    width: 1060,
-    // 收起 +170（=720 居中），展开 0（=1060 居中）：整体左移 170，图片列随左缘往左滑。
-    // 可视区固定 720 = 发布层图片列宽度，两层图片覆盖同一区域，切层时不跳位。
-    transform: `translateX(${pubOpen ? 0 : 170}px)`,
-    clipPath: pubOpen ? 'inset(0 0 0 0)' : 'inset(0 340px 0 0)',
+    width: fullW,
+    transform: `translateX(${pubOpen ? 0 : halfPanel}px)`,
+    clipPath: pubOpen ? 'inset(0 0 0 0 round 12px)' : `inset(0 ${pubPanelW}px 0 0 round 12px)`,
     transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), clip-path ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
     willChange: 'transform, clip-path',
   } : undefined;
-  /* header 固定 1060 宽（底边框贯穿全宽）。收起态把标题 / 右侧按钮平移回 720 布局的位置，
-     展开态回到 1060 布局：标题居中于整窗、分享贴右缘。纯 transform，不触发布局。 */
   const headShift = Platform.OS === 'web' ? {
     transition: `transform ${pubOpen ? PUB_OPEN_MS : PUB_CLOSE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
     willChange: 'transform',
   } : undefined;
   const titleWebStyle = Platform.OS === 'web' ? {
     ...headShift,
-    transform: `translateX(${pubOpen ? 0 : -170}px)`,
+    transform: `translateX(${pubOpen ? 0 : -halfPanel}px)`,
   } : undefined;
   const headAction = publishing ? (
     <Pressable onPress={publish} disabled={busy} hitSlop={8}>
@@ -1269,7 +1278,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
     </Pressable>
   );
   const rightNode = Platform.OS === 'web'
-    ? createElement('div', { style: { ...headShift, transform: `translateX(${pubOpen ? 0 : -340}px)` } }, headAction)
+    ? createElement('div', { style: { ...headShift, transform: `translateX(${pubOpen ? 0 : -pubPanelW}px)` } }, headAction)
     : headAction;
   return (
     <>
@@ -1281,16 +1290,14 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       modalAnim="none"
       boxStyle={Platform.OS === 'web' ? undefined : { width: pubSheetW } as any}
       webBoxStyle={webBox}
-      headStyle={Platform.OS === 'web' ? { width: 1060 } : undefined}
+      headStyle={Platform.OS === 'web' ? { width: fullW } : undefined}
       titleWebStyle={titleWebStyle}
       onBack={publishing ? backFromPublish : closeCrop}
       right={rightNode}>
-      <View style={s.persistStack}>
-        {/* 裁剪层：固定 720 宽（与发布层图片列一致），切层时图片不跳位 */}
-        <View style={[s.persistLayer, s.persistCropLayer, publishing && s.persistHidden]}>{cropLayer}</View>
-        {/* 发布层：固定 1060 宽，选完图就挂载（opacity:0 时浏览器仍会解码 img），首次展开无需重建 */}
+      <View style={[s.persistStack, { height: stageH, width: fullW }]}>
+        <View style={[s.persistLayer, s.persistCropLayer, { width: stageSize }, publishing && s.persistHidden]}>{cropLayer}</View>
         {photos.length > 0 ? (
-          <View style={[s.persistLayer, s.persistPublishLayer, !publishing && s.persistHidden]}>{publishLayer}</View>
+          <View style={[s.persistLayer, s.persistPublishLayer, { width: fullW }, !publishing && s.persistHidden]}>{publishLayer}</View>
         ) : null}
       </View>
       </Sheet>
@@ -1619,15 +1626,13 @@ const s = StyleSheet.create({
   overlayCenter: { justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.35)' },
   backdrop: { position: 'absolute', inset: 0 },
   sheet: { maxHeight: '82%', backgroundColor: colors.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingBottom: 10 },
-  /* 居中面板：参照 INS 创建新帖子，窄面板 + 小圆角 + 淡描边 */
-  sheetCenter: { width: 730, maxWidth: '100%', maxHeight: '92%', borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingBottom: 0, overflow: 'hidden' },
+  /* 居中面板：参照 INS 创建新帖子，720 宽适配全高度 + 小圆角 + 淡描边 */
+  sheetCenter: { width: 720, maxWidth: '100%', maxHeight: '92%', borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingBottom: 0, overflow: 'hidden' },
   sheetNarrow: { width: 420, maxHeight: 560 },
   sheetWide: { width: 1060 },
   /* 发布栏：左侧大图固定 720（sheet 宽度动画时图片列恒定不重排）+ 右侧表单（内容 translateX 滑入） */
-  /* 发布/裁剪双面板常驻同一 Modal：两层绝对定位叠放、高度锁定，切换只改 opacity（不触发 layout、不丢合成层）。
-   *  关键：两层宽度各自固定，不随 Sheet 的宽度动画变化——否则裁剪画布 onLayout 每帧重算、图片抽搐。
-   *  裁剪层固定 720（=收起态可视宽=发布层图片列宽，两层图片覆盖同一矩形）；发布层固定 1060（展开态全宽）。 */
-  persistStack: { position: 'relative', height: 680, width: 1060 },
+  /* 发布/裁剪双面板常驻同一 Modal：两层绝对定位叠放、高度随视口适配，切换只改 opacity（不触发 layout、不丢合成层）。 */
+  persistStack: { position: 'relative', width: 1060 },
   persistLayer: { position: 'absolute', left: 0, top: 0, bottom: 0 },
   /* 裁剪层与发布层图片列同宽 720：切层时图片尺寸/裁切位置完全一致，不会跳一下 */
   persistCropLayer: { width: 720 },
@@ -1698,9 +1703,9 @@ const s = StyleSheet.create({
   visMenuRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   visCount: { color: colors.mutedForeground, fontSize: 12.5 },
   pubSwTrack: { width: 40, height: 23, borderRadius: 12, backgroundColor: colors.switchTrack, justifyContent: 'center', padding: 2 },
-  pubSwTrackOn: { backgroundColor: colors.foreground },
-  pubSwThumb: { width: 19, height: 19, borderRadius: 10, backgroundColor: '#dedcd2' },
-  pubSwThumbOn: { alignSelf: 'flex-end', backgroundColor: '#101010' },
+  pubSwTrackOn: { backgroundColor: colors.primary },
+  pubSwThumb: { width: 19, height: 19, borderRadius: 10, backgroundColor: colors.switchThumb },
+  pubSwThumbOn: { alignSelf: 'flex-end', backgroundColor: colors.primaryForeground },
   collabSearch: {
     flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 12, marginBottom: 6,
     height: 38, borderRadius: 10, backgroundColor: colors.input, paddingHorizontal: 12,
@@ -1711,7 +1716,7 @@ const s = StyleSheet.create({
   collabName: { flex: 1, color: colors.foreground, fontSize: 14 },
   collabCheck: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   collabCheckOn: { backgroundColor: colors.foreground, borderColor: colors.foreground },
-  publishError: { marginTop: 14, marginBottom: 8, color: '#ff8b8b', fontSize: 12.5 },
+  publishError: { marginTop: 14, marginBottom: 8, color: colors.destructive, fontSize: 12.5 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
   headRight: { minWidth: 20, alignItems: 'flex-end' },
   headAction: { fontSize: 14.5, fontWeight: '600', color: colors.foreground },
@@ -1758,15 +1763,15 @@ const s = StyleSheet.create({
   trackSub: { fontSize: 12, color: colors.mutedForeground, marginTop: 3 },
   locateBtn: { height: 48, borderRadius: 14, backgroundColor: colors.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   gpsText: { marginTop: 16, fontSize: 13, color: colors.mutedForeground, textAlign: 'center' },
-  /* 图片上传面板：参照 INS，面板内拖放区比面板底稍亮 */
-  imagePanel: { flex: 1, minHeight: 660 },
+  /* 图片上传面板：高度随 stageH 自适应（不用 flex:1 避免 flexBasis:0% 折叠高度），内部留白四边完整 */
+  imagePanel: { width: '100%' },
   imageDropWrap: { flex: 1, padding: 14 },
-  dropZone: { flex: 1, minHeight: 420, alignItems: 'center', justifyContent: 'center', gap: 12, borderRadius: 8, backgroundColor: colors.accent },
+  dropZone: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, borderRadius: 10, backgroundColor: colors.accent },
   dropIcons: { flexDirection: 'row', alignItems: 'center' },
   dropIconBox: { width: 46, height: 46, borderRadius: 10, borderWidth: 1.5, borderColor: colors.mutedForeground, alignItems: 'center', justifyContent: 'center' },
   dropText: { fontSize: 14, fontWeight: '600', color: colors.foreground },
   /* 裁剪页：深色画布，图片可拖动，左下按钮展开比例菜单 */
-  cropCanvas: { flex: 1, minHeight: 680, position: 'relative', overflow: 'hidden', backgroundColor: colors.elevated },
+  cropCanvas: { width: '100%', height: '100%', position: 'relative', overflow: 'hidden', backgroundColor: '#121212' },
   cropLoading: { height: 540, alignItems: 'center', justifyContent: 'center' },
   cropDim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.55)' },
   cropFrameLine: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },

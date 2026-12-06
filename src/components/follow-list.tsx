@@ -393,7 +393,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingTop: 26, paddingBottom: 18, paddingHorizontal: 30 },
   emptyIcon: {
     width: 66, height: 66, borderRadius: 33, borderWidth: 1.4,
-    borderColor: 'rgba(238,235,225,0.55)', alignItems: 'center', justifyContent: 'center',
+    borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center',
     marginBottom: 12,
   },
   emptyTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground, marginBottom: 6 },

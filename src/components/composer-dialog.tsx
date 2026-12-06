@@ -291,17 +291,17 @@ export function ComposerDialog() {
           }}
         />
         <View testID="composer-sheet" style={styles.sheet}>
-          {/* Threads 风格顶栏：取消 / 新建串文 / 右侧图标 */}
+          {/* Threads 风格顶栏：取消 / 新建 / 右侧图标 */}
           <View style={styles.header}>
             <Pressable onPress={closeComposer} hitSlop={8}>
               <Text style={styles.cancel}>取消</Text>
             </Pressable>
-            <Text style={styles.title}>{mode === 'post' ? '新建串文' : '上传作品'}</Text>
+            <Text style={styles.title}>{mode === 'post' ? '新建' : '上传作品'}</Text>
             <View style={styles.headerIcons}>
               <Pressable
                 onPress={() => openComposer(mode === 'post' ? 'upload' : 'post', preset)}
                 hitSlop={8}
-                accessibilityLabel={mode === 'post' ? '上传作品' : '新建串文'}>
+                accessibilityLabel={mode === 'post' ? '上传作品' : '新建'}>
                 <FilePlus2 size={19} color={colors.foreground} strokeWidth={1.9} />
               </Pressable>
               {mode === 'post' ? (
@@ -809,7 +809,7 @@ const styles = StyleSheet.create({
     borderColor: colors.menuBorder,
     paddingVertical: 8,
     zIndex: 80,
-    ...(Platform.OS === 'web' ? ({ boxShadow: '0 12px 32px rgba(0,0,0,0.5)' } as any) : null),
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 10px 30px rgba(0,0,0,0.22)' } as any) : null),
   },
   morePopover: {
     position: 'absolute',
@@ -822,7 +822,7 @@ const styles = StyleSheet.create({
     borderColor: colors.menuBorder,
     paddingVertical: 6,
     zIndex: 80,
-    ...(Platform.OS === 'web' ? ({ boxShadow: '0 12px 32px rgba(0,0,0,0.5)' } as any) : null),
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 10px 30px rgba(0,0,0,0.22)' } as any) : null),
   },
   popSectionTitle: {
     fontSize: 12.5,

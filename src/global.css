@@ -43,40 +43,40 @@
   --uc-hover-message-border: #4a4a4a;
 }
 
-/* 浅色：参照 Threads 浅色，白底 + 近黑字；主强调为黑底白字（纯黑白规则） */
+/* 浅色：参照 Instagram / Threads 浅色，纯白底 + 纯黑字高对比（纯黑白规则） */
 :root[data-theme='light'] {
   --uc-bg: #ffffff;
   --uc-fg: #0a0a0a;
-  --uc-strong: #0a0a0a;
+  --uc-strong: #000000;
   --uc-card: #ffffff;
   --uc-elevated: #f5f5f5;
-  --uc-accent: #f0f0f0;
-  --uc-input: #f5f5f5;
+  --uc-accent: #efefef;
+  --uc-input: #efefef;
   --uc-muted: #737373;
-  --uc-action: #555555;
-  --uc-border: #e6e6e6;
-  --uc-border-strong: #cfcfcf;
-  --uc-primary: #0a0a0a;
+  --uc-action: #404040;
+  --uc-border: #dbdbdb;
+  --uc-border-strong: #cccccc;
+  --uc-primary: #000000;
   --uc-primary-fg: #ffffff;
-  --uc-destructive: #dc5b37;
+  --uc-destructive: #ed4956;
   --uc-rust: #c6613c;
   --uc-menu-bg: #ffffff;
   --uc-menu-border: #e5e5e5;
-  --uc-menu-pressed: #f0f0f0;
-  --uc-menu-divider: #e6e6e6;
-  --uc-menu-segment: #f5f5f5;
-  --uc-menu-selected: #e6e6e6;
-  --uc-switch-track: #cfcfcf;
+  --uc-menu-pressed: #f5f5f5;
+  --uc-menu-divider: #efefef;
+  --uc-menu-segment: #efefef;
+  --uc-menu-selected: #ffffff;
+  --uc-switch-track: #cccccc;
   --uc-switch-thumb: #ffffff;
-  /* 悬停卡片按钮（浅色）：保持黑白风 */
+  /* 悬停卡片按钮（浅色）：保持黑白高对比 */
   --uc-hover-follow-bg: #000000;
   --uc-hover-follow-fg: #ffffff;
   --uc-hover-follow-on-bg: #ffffff;
-  --uc-hover-follow-on-fg: #0a0a0a;
-  --uc-hover-follow-on-border: #cfcfcf;
+  --uc-hover-follow-on-fg: #000000;
+  --uc-hover-follow-on-border: #dbdbdb;
   --uc-hover-message-bg: #ffffff;
-  --uc-hover-message-fg: #0a0a0a;
-  --uc-hover-message-border: #cfcfcf;
+  --uc-hover-message-fg: #000000;
+  --uc-hover-message-border: #dbdbdb;
 }
 
 /* 多图条带：悬停微亮、按压缩放、悬停显示翻页箭头 */
@@ -220,9 +220,13 @@ textarea:-webkit-autofill {
 @font-face {
   font-family: 'Undercurrent Rounded';
   src: url('/fonts/quicksand-latin.woff2') format('woff2');
-  font-weight: 600;
+  font-weight: 400 700;
   font-style: normal;
   font-display: swap;
+}
+
+[data-testid='brand-wordmark'] {
+  -webkit-text-stroke: 0.35px currentColor;
 }
 
 /* 涂鸦字用 Sedgwick Ave Display（Google Fonts，SIL OFL 免费，可商用） */
@@ -541,7 +545,9 @@ body::-webkit-scrollbar,
 
 /* 编辑主页可点击进入填写层的行 */
 [data-testid='profile-edit-name'],
+[data-testid='profile-edit-handle'],
 [data-testid='profile-edit-bio'],
+[data-testid='profile-edit-links'],
 [data-testid='profile-edit-city'] {
   cursor: pointer;
 }
@@ -591,10 +597,26 @@ body::-webkit-scrollbar,
   background: transparent !important;
 }
 
-/* 首页顶部「推荐 / 关注」Tab：点击不出现浏览器默认聚焦框 */
+/* 首页顶部「推荐 / 关注」Tab 与个人主页 Tab：点击不出现浏览器默认聚焦框 */
 [data-testid='home-tab'],
+[data-testid^='profile-tab-'] {
+  cursor: pointer;
+}
 [data-testid='home-tab']:focus,
-[data-testid='home-tab']:focus-visible {
+[data-testid='home-tab']:focus-visible,
+[data-testid^='profile-tab-']:focus,
+[data-testid^='profile-tab-']:focus-visible {
   outline: none !important;
   box-shadow: none !important;
+}
+
+/* 个人主页「日常 / 新建」圆圈：指针手型与柔和按压缩放 */
+[data-testid^='profile-story-'],
+[data-testid^='user-story-'] {
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+[data-testid^='profile-story-']:active,
+[data-testid^='user-story-']:active {
+  transform: scale(0.96);
 }

@@ -134,7 +134,7 @@ export default function RootLayout() {
     <SessionContext.Provider value={{ userId, setUserId }}>
       <ComposerProvider>
       <SafeAreaProvider>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.frame}>
           {wide && !bare ? <SideNav /> : null}
 

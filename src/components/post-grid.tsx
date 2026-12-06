@@ -1,10 +1,10 @@
 import { createElement, useState } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Play } from 'lucide-react-native';
+import { Heart, MessageCircle, Play } from 'lucide-react-native';
 
-import { colors } from '@/constants/theme';
+import { colors, hueColor } from '@/constants/theme';
 import { API_BASE } from '@/lib/api';
-import { assetUrl } from '@/lib/format';
+import { assetUrl, formatCount } from '@/lib/format';
 import type { PostItem } from '@/lib/types';
 
 /** 后端静态目录拼 API_BASE；/img/ 走前端 public */
@@ -19,14 +19,25 @@ export function mediaUri(file?: string | null): string | null {
  * 三列网格里的单个帖子：有图出图、视频出静音首帧 + 播放角标、纯文字出正文摘要。
  * 个人主页和他人主页共用。
  */
-export function PostGridTile({ post, onPress }: { post: PostItem; onPress: () => void }) {
+export function PostGridTile({
+  post,
+  index = 0,
+  onPress,
+}: {
+  post: PostItem;
+  index?: number;
+  onPress: () => void;
+}) {
   const [failed, setFailed] = useState(false);
   const image = mediaUri(post.images?.[0] ?? post.image ?? post.attachment?.track?.cover);
   const video = mediaUri(post.videos?.[0]);
   const showVideo = Boolean(video) && !image;
 
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
+    <Pressable
+      testID="profile-tile"
+      onPress={onPress}
+      style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
       {showVideo ? (
         Platform.OS === 'web' ? (
           <View style={[StyleSheet.absoluteFill, styles.videoBox]}>
@@ -38,12 +49,12 @@ export function PostGridTile({ post, onPress }: { post: PostItem; onPress: () =>
               style: { width: '100%', height: '100%', objectFit: 'cover' } as any,
             })}
             <View style={styles.badge}>
-              <Play size={12} color="#fff" strokeWidth={0} fill="#fff" />
+              <Play size={13} color="#fff" strokeWidth={0} fill="#fff" />
             </View>
           </View>
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.videoBox, styles.center]}>
-            <Play size={22} color="#fff" strokeWidth={0} fill="#fff" />
+            <Play size={24} color="#fff" strokeWidth={0} fill="#fff" />
           </View>
         )
       ) : image && !failed ? (
@@ -54,24 +65,52 @@ export function PostGridTile({ post, onPress }: { post: PostItem; onPress: () =>
           onError={() => setFailed(true)}
         />
       ) : (
-        <View style={[StyleSheet.absoluteFill, styles.textBox]}>
-          <Text style={styles.text} numberOfLines={5}>{post.body}</Text>
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            styles.textBox,
+            { backgroundColor: hueColor(post.author.hue, 32, 22 + (index % 4) * 5) },
+          ]}>
+          <Text style={styles.text} numberOfLines={4}>{post.body}</Text>
         </View>
       )}
+      {Platform.OS === 'web' ? (
+        <View testID="profile-tile-overlay" style={styles.overlay}>
+          <View style={styles.stat}>
+            <Heart size={15} color="#fff" strokeWidth={2} fill="#fff" />
+            <Text style={styles.statText}>{formatCount(post.likes)}</Text>
+          </View>
+          <View style={styles.stat}>
+            <MessageCircle size={15} color="#fff" strokeWidth={2} fill="#fff" />
+            <Text style={styles.statText}>{formatCount(post.repliesCount)}</Text>
+          </View>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  /* aspectRatio 1 方形 + marginBottom 2：行距=列距（2px），INS 网格同款 */
-  tile: { flex: 1, aspectRatio: 1, marginBottom: 2, backgroundColor: colors.accent, overflow: 'hidden' },
-  pressed: { opacity: 0.85 },
+  /* aspectRatio 1 方形 + marginBottom 3：行距=列距（3px），INS 网格同款 */
+  tile: { flex: 1, aspectRatio: 1, marginBottom: 3, backgroundColor: colors.accent, overflow: 'hidden' },
+  pressed: { opacity: 0.75 },
   center: { alignItems: 'center', justifyContent: 'center' },
   videoBox: { backgroundColor: '#000', overflow: 'hidden' },
   badge: {
-    position: 'absolute', right: 6, top: 6, width: 20, height: 20, borderRadius: 10,
+    position: 'absolute', right: 8, top: 8, width: 22, height: 22, borderRadius: 11,
     backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
   },
-  textBox: { padding: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1a2a1a' },
-  text: { fontSize: 12, lineHeight: 17, color: 'rgba(255,255,255,0.92)', textAlign: 'center' },
+  textBox: { paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  text: { fontSize: 13, lineHeight: 19, color: 'rgba(255,255,255,0.92)', textAlign: 'center' },
+  overlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 18,
+    opacity: 0,
+  },
+  stat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  statText: { fontSize: 14, fontWeight: '700', color: '#fff', fontVariant: ['tabular-nums'] },
 });

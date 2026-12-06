@@ -21,7 +21,6 @@ import { EmptyView, ErrorView, FootLoading } from '@/components/feedback';
 import { colors, radius, space } from '@/constants/theme';
 import { useComposer } from '@/lib/composer';
 import type { PostItem, UserProfile } from '@/lib/types';
-import { useRefreshSeq } from '@/lib/refresh';
 import { usePaged, useResource } from '@/lib/use-paged';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
@@ -99,10 +98,18 @@ export default function HomeScreen() {
   const feed = usePaged<PostItem>('/api/posts', {
     ...(tab === 'following' ? { following: true } : {}),
   }, 10);
-  const refreshSeq = useRefreshSeq();
+  const mounted = useRef(false);
 
-  // 发帖/上传成功后（seq 变化）或切回本页时，重新拉第一页
-  useFocusEffect(useCallback(() => { feed.refresh(); }, [refreshSeq]));
+  // 切回首页时自动刷新（发帖/上传已由 usePaged 内置订阅 bumpRefresh 实时刷新）
+  useFocusEffect(
+    useCallback(() => {
+      if (!mounted.current) {
+        mounted.current = true;
+        return;
+      }
+      feed.refresh();
+    }, [feed.refresh]),
+  );
 
   return (
     <View style={styles.screen}>
@@ -184,7 +191,7 @@ export default function HomeScreen() {
                       accessibilityRole="button"
                       accessibilityLabel="向左滚动日常动态"
                     >
-                      <ChevronLeft size={16} color={colors.foreground} strokeWidth={2.4} />
+                      <ChevronLeft size={16} color={colors.strong} strokeWidth={2.4} />
                     </Pressable>
                   )}
                   {canStoryRight && (
@@ -195,7 +202,7 @@ export default function HomeScreen() {
                       accessibilityRole="button"
                       accessibilityLabel="向右滚动日常动态"
                     >
-                      <ChevronRight size={16} color={colors.foreground} strokeWidth={2.4} />
+                      <ChevronRight size={16} color={colors.strong} strokeWidth={2.4} />
                     </Pressable>
                   )}
                 </View>
@@ -252,11 +259,12 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(18,18,18,0.82)',
+    backgroundColor: colors.menuBg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 2px 8px rgba(0,0,0,0.18)' } as any) : null),
   },
   storyArrowLeft: { left: 6 },
   storyArrowRight: { right: 6 },

@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -10,16 +10,16 @@ import {
   MessageCircle,
   Pencil,
   Play,
-  Plus,
   Share2,
   Trash2,
 } from 'lucide-react-native';
-import { createElement, useState } from 'react';
+import { createElement, useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Image,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -27,20 +27,23 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { FollowListSheet } from '@/components/follow-list';
+import { HighlightCircle } from '@/components/highlight-circle';
 import { RegionPicker } from '@/components/region-picker';
+import { StoryCreatorModal } from '@/components/story-creator';
+import { StoryViewerModal } from '@/components/story-viewer';
 import { pickAndUploadAvatar } from '@/lib/avatar-upload';
-import { useComposer } from '@/lib/composer';
 import { colors, hueColor, hueText, radius, space, type } from '@/constants/theme';
 import { API_BASE, api } from '@/lib/api';
 import { assetUrl, formatCount } from '@/lib/format';
 import { useSession } from '@/lib/session';
-import type { Paged, PostItem, TrackItem, UserLink, UserProfile } from '@/lib/types';
+import type { Paged, PostItem, StoryItem, TrackItem, UserLink, UserProfile } from '@/lib/types';
 import { useResource } from '@/lib/use-paged';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
@@ -48,6 +51,7 @@ type ProfileTab = 'posts' | 'tracks' | 'saved';
 
 type Tile = {
   key: string;
+  spacer?: boolean;
   image: string | null;
   /** 视频帖：网格里用静音 video 出首帧 + 播放角标 */
   video: string | null;
@@ -173,6 +177,7 @@ function EditProfileModal({
   onSaved: () => void;
   onAvatarChanged: () => void;
 }) {
+  const { height: winH } = useWindowDimensions();
   const [nickname, setNickname] = useState(profile.name ?? '');
   const [handle, setHandle] = useState(profile.handle ?? '');
   const [bio, setBio] = useState(profile.bio ?? '');
@@ -309,46 +314,51 @@ function EditProfileModal({
     : null;
 
   return (
-    <View style={styles.overlay} pointerEvents="box-none">
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View
-        testID="profile-edit-modal"
-        style={[styles.modal, pageH ? { height: pageH } : null]}>
+    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          testID="profile-edit-modal"
+          style={[styles.modal, pageH ? { height: pageH } : null]}>
         <View testID="profile-edit-pages" style={styles.pages}>
           {/* 第一页：资料列表 */}
           <View
             testID="profile-edit-page-0"
             style={[styles.page, pageIndex !== 0 && styles.pageHidden]}
             onLayout={(e) => setPage1H(e.nativeEvent.layout.height)}>
-            <View style={styles.editHead}>
-              <Pressable onPress={onClose} hitSlop={8}>
-                <Text style={styles.editCancel}>取消</Text>
-              </Pressable>
-              <View style={styles.avatarPicker}>
-                <Pressable
-                  testID="profile-avatar-trigger"
-                  onPress={() => setAvatarMenu((v) => !v)}
-                  disabled={avatarBusy}>
-                  <Avatar name={profile.name} hue={profile.hue} avatar={profile.avatar} size={44} />
+            <View style={styles.editHeadWrap}>
+              <View style={styles.editHead}>
+                <Pressable onPress={onClose} hitSlop={8}>
+                  <Text style={styles.editCancel}>取消</Text>
                 </Pressable>
-                {avatarBusy ? <ActivityIndicator style={styles.avatarBusy} color={colors.primary} /> : null}
+                <View style={styles.avatarPicker}>
+                  <Pressable
+                    testID="profile-avatar-trigger"
+                    onPress={() => setAvatarMenu((v) => !v)}
+                    disabled={avatarBusy}>
+                    <Avatar name={profile.name} hue={profile.hue} avatar={profile.avatar} size={44} />
+                  </Pressable>
+                  {avatarBusy ? <ActivityIndicator style={styles.avatarBusy} color={colors.primary} /> : null}
+                </View>
               </View>
+
+              {avatarMenu ? (
+                <View testID="profile-avatar-menu" style={styles.avatarMenu}>
+                  <Pressable onPress={uploadAvatar} style={styles.avatarMenuItem}>
+                    <Text style={styles.avatarMenuText}>上传图片</Text>
+                  </Pressable>
+                  {profile.avatar ? (
+                    <Pressable onPress={removeAvatar} style={[styles.avatarMenuItem, styles.avatarMenuRemoveItem]}>
+                      <Text style={styles.avatarMenuRemove}>移除当前头像</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
 
-            {avatarMenu ? (
-              <View testID="profile-avatar-menu" style={styles.avatarMenu}>
-                <Pressable onPress={uploadAvatar} style={styles.avatarMenuItem}>
-                  <Text style={styles.avatarMenuText}>上传图片</Text>
-                </Pressable>
-                {profile.avatar ? (
-                  <Pressable onPress={removeAvatar} style={[styles.avatarMenuItem, styles.avatarMenuRemoveItem]}>
-                    <Text style={styles.avatarMenuRemove}>移除当前头像</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-
-            <ScrollView showsVerticalScrollIndicator={false} style={styles.editScroll}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ maxHeight: Math.max(200, Math.round(winH * 0.88) - 170) }}>
               <Pressable testID="profile-edit-name" style={styles.editRow} onPress={() => setField('name')}>
                 <Text style={styles.editLabel}>名字</Text>
                 <Text style={styles.editValue}>{nickname || '未设置'}</Text>
@@ -523,7 +533,8 @@ function EditProfileModal({
           </View>
         </View>
       </View>
-    </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -532,16 +543,33 @@ export default function MeScreen() {
   const router = useRouter();
   const { wide } = useBreakpoint();
   const { userId } = useSession();
-  const { openComposer } = useComposer();
   const [tab, setTab] = useState<ProfileTab>('posts');
   const [editing, setEditing] = useState(false);
   /** 粉丝 / 关注弹窗 */
   const [followSheet, setFollowSheet] = useState<'followers' | 'following' | null>(null);
+  /** 日常浏览与新建弹层 */
+  const [storyViewer, setStoryViewer] = useState<{ stories: StoryItem[]; title: string } | null>(null);
+  const [creatingStory, setCreatingStory] = useState(false);
 
-  const profile = useResource<UserProfile>(userId == null ? null : `/api/users/${userId}`);
+  const profile = useResource<UserProfile>(userId == null ? null : `/api/users/${userId}`, { refreshOnBump: true });
   // 后端暂无按作者过滤的参数，数据量小，拉全量在前端筛
-  const posts = useResource<Paged<PostItem>>('/api/posts?size=100');
-  const tracks = useResource<Paged<TrackItem>>('/api/tracks?size=100');
+  const posts = useResource<Paged<PostItem>>('/api/posts?size=100', { refreshOnBump: true });
+  const tracks = useResource<Paged<TrackItem>>('/api/tracks?size=100', { refreshOnBump: true });
+  const stories = useResource<StoryItem[]>(userId == null ? null : `/api/stories?userId=${userId}`, { refreshOnBump: true });
+
+  const mounted = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!mounted.current) {
+        mounted.current = true;
+        return;
+      }
+      profile.reload(true);
+      posts.reload(true);
+      tracks.reload(true);
+      stories.reload(true);
+    }, [profile.reload, posts.reload, tracks.reload, stories.reload]),
+  );
 
   if (userId == null) {
     return (
@@ -597,6 +625,37 @@ export default function MeScreen() {
     }));
   }
 
+  const rem = tiles.length % 3;
+  const gridTiles: Tile[] =
+    rem === 0
+      ? tiles
+      : [
+          ...tiles,
+          ...Array.from({ length: 3 - rem }, (_, i) => ({
+            key: `spacer-${i}`,
+            spacer: true,
+            image: null,
+            video: null,
+            hue: 0,
+            glyph: '',
+            likes: 0,
+            comments: 0,
+            onPress: () => {},
+          })),
+        ];
+
+  const myStories = stories.data ?? [];
+  const groupMap = new Map<string, StoryItem[]>();
+  for (const s of myStories) {
+    const key = s.title || '日常';
+    const list = groupMap.get(key) ?? [];
+    list.push(s);
+    groupMap.set(key, list);
+  }
+  const storyGroups = groupMap.size
+    ? Array.from(groupMap.entries()).map(([title, items]) => ({ title, items }))
+    : [{ title: '日常', items: [] as StoryItem[] }];
+
   const share = () =>
     Share.share({
       message: `${me?.name ?? '我'} 的主页 · @${me?.handle ?? ''} — UNDERCURRENT ${API_BASE}`,
@@ -612,10 +671,12 @@ export default function MeScreen() {
     <View style={styles.screen}>
       <FlatList
         showsVerticalScrollIndicator={false}
-        data={tiles}
+        data={gridTiles}
         numColumns={3}
         keyExtractor={(item) => item.key}
-        renderItem={({ item, index }) => <GridTile tile={item} index={index} />}
+        renderItem={({ item, index }) =>
+          item.spacer ? <View style={styles.tileSpacer} /> : <GridTile tile={item} index={index} />
+        }
         columnWrapperStyle={styles.tileRow}
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         ListHeaderComponent={
@@ -682,16 +743,31 @@ export default function MeScreen() {
                 showsHorizontalScrollIndicator={false}
                 style={styles.highlights}
                 contentContainerStyle={styles.highlightsContent}>
-                <Pressable onPress={() => setTab('posts')} style={styles.highlight} hitSlop={4}>
-                  <View style={styles.highlightRing}>
-                    <Avatar name={me?.name ?? '我'} hue={me?.hue ?? 122} avatar={me?.avatar} size={70} />
-                  </View>
-                </Pressable>
-                <Pressable onPress={() => openComposer('post')} style={styles.highlight} hitSlop={4}>
-                  <View style={styles.highlightNew}>
-                    <Plus size={26} color={colors.foreground} strokeWidth={1.6} />
-                  </View>
-                </Pressable>
+                {storyGroups.map((g) => {
+                  const latest = g.items[g.items.length - 1];
+                  const cover = latest?.mediaKind === 'image' ? latest.mediaUrl : me?.avatar;
+                  return (
+                    <HighlightCircle
+                      key={g.title}
+                      testID={`profile-story-${g.title}`}
+                      label={g.title}
+                      name={me?.name ?? '我'}
+                      hue={me?.hue ?? 122}
+                      cover={cover}
+                      onPress={() =>
+                        g.items.length > 0
+                          ? setStoryViewer({ stories: g.items, title: g.title })
+                          : setCreatingStory(true)
+                      }
+                    />
+                  );
+                })}
+                <HighlightCircle
+                  testID="profile-story-add"
+                  variant="add"
+                  label="新建"
+                  onPress={() => setCreatingStory(true)}
+                />
               </ScrollView>
             </View>
 
@@ -705,7 +781,7 @@ export default function MeScreen() {
                   <Icon
                     size={20}
                     strokeWidth={tab === key ? 2.2 : 1.8}
-                    color={tab === key ? '#ffffff' : colors.foreground}
+                    color={tab === key ? colors.strong : colors.mutedForeground}
                   />
                   <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
                   {tab === key ? <View style={styles.tabBar} /> : null}
@@ -751,6 +827,28 @@ export default function MeScreen() {
           onClose={() => setFollowSheet(null)}
         />
       ) : null}
+
+      <StoryViewerModal
+        visible={Boolean(storyViewer)}
+        stories={storyViewer?.stories ?? []}
+        isOwner
+        onClose={() => setStoryViewer(null)}
+        onAdd={() => setCreatingStory(true)}
+        onDeleted={(deletedId) => {
+          setStoryViewer((prev) =>
+            prev
+              ? { ...prev, stories: prev.stories.filter((s) => s.id !== deletedId) }
+              : null,
+          );
+          stories.reload(true);
+        }}
+      />
+
+      <StoryCreatorModal
+        visible={creatingStory}
+        onClose={() => setCreatingStory(false)}
+        onCreated={() => stories.reload(true)}
+      />
     </View>
   );
 }
@@ -794,32 +892,16 @@ const styles = StyleSheet.create({
   },
   actionText: { fontSize: 14, fontWeight: '600', color: colors.foreground },
   pressed: { opacity: 0.6 },
-  highlights: { marginTop: 22 },
-  highlightsContent: { justifyContent: 'center', paddingHorizontal: space.lg },
-  highlight: { alignItems: 'center', gap: 8, marginRight: 20 },
-  highlightRing: {
-    padding: 3,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: colors.foreground,
-  },
-  highlightNew: {
-    width: 76,
-    height: 76,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accent,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
+  highlights: { marginTop: 26, width: '100%', maxWidth: 660 },
+  highlightsContent: { paddingHorizontal: 4 },
   tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, marginTop: 22 },
   tab: { flex: 1, height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, position: 'relative' },
-  tabText: { fontSize: 14, color: colors.foreground },
-  tabTextActive: { color: '#ffffff', fontWeight: '700' },
-  tabBar: { position: 'absolute', bottom: -1, left: '22%', width: '56%', height: 2, backgroundColor: colors.foreground },
+  tabText: { fontSize: 14, color: colors.mutedForeground },
+  tabTextActive: { color: colors.strong, fontWeight: '700' },
+  tabBar: { position: 'absolute', bottom: -1, left: '22%', width: '56%', height: 2, backgroundColor: colors.strong },
   tileRow: { gap: 3, paddingHorizontal: 1 },
   tile: { flex: 1, aspectRatio: 1, marginBottom: 3, backgroundColor: colors.accent, overflow: 'hidden' },
+  tileSpacer: { flex: 1, aspectRatio: 1, marginBottom: 3 },
   tilePressed: { opacity: 0.75 },
   tileFallback: { alignItems: 'center', justifyContent: 'center' },
   tileGlyph: { fontSize: 42, fontWeight: '700' },
@@ -846,9 +928,7 @@ const styles = StyleSheet.create({
   empty: { paddingVertical: 48, alignItems: 'center' },
   emptyText: { fontSize: 13, color: colors.mutedForeground },
   overlay: {
-    position: Platform.OS === 'web' ? 'fixed' : 'absolute',
-    inset: 0,
-    zIndex: 200,
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.6)',
@@ -868,6 +948,10 @@ const styles = StyleSheet.create({
   pages: { flexDirection: 'row', alignItems: 'flex-start' },
   page: { width: '100%', paddingHorizontal: 24, paddingTop: 18, paddingBottom: 20 },
   pageHidden: { display: 'none' },
+  editHeadWrap: {
+    position: 'relative',
+    zIndex: 30,
+  },
   editHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -877,22 +961,24 @@ const styles = StyleSheet.create({
   editCancel: { fontSize: 15, fontWeight: '600', color: colors.foreground },
   avatarPicker: { position: 'relative' },
   avatarBusy: { position: 'absolute', top: 12, left: 12 },
-  /** 内联展开块：不依赖 zIndex，避免 RN Web 下被 ScrollView 盖住点不到 */
+  /** 悬浮在右上角头像下方：不挤占表单高度，避免触发 6 项表单或底部「完成」按钮被裁切 */
   avatarMenu: {
-    alignSelf: 'flex-end',
+    position: 'absolute',
+    top: 50,
+    right: 0,
+    zIndex: 40,
     minWidth: 150,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.menuBg,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.menuBorder,
     paddingVertical: 4,
-    marginBottom: 8,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 10px 28px rgba(0,0,0,0.22)' } as any) : { elevation: 8 }),
   },
   avatarMenuItem: { paddingHorizontal: 14, paddingVertical: 10 },
   avatarMenuRemoveItem: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   avatarMenuText: { fontSize: 13, color: colors.foreground },
   avatarMenuRemove: { fontSize: 13, color: colors.destructive },
-  editScroll: { maxHeight: 500 },
   /** 每行：上标签、下值，底部分隔线（参照 Threads 编辑页） */
   editRow: {
     paddingVertical: 12,

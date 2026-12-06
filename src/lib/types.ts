@@ -170,6 +170,24 @@ export interface UserLink {
   title?: string | null;
 }
 
+export interface StoryItem {
+  id: number;
+  userId: number;
+  title: string;
+  mediaUrl: string;
+  mediaKind: 'image' | 'video';
+  caption?: string | null;
+  createdAt: string;
+  author?: UserBrief | null;
+}
+
+export interface CreateStoryPayload {
+  title?: string;
+  mediaUrl: string;
+  mediaKind?: 'image' | 'video';
+  caption?: string;
+}
+
 /** 发现页艺人卡片 / 用户资料 */
 export interface UserProfile extends UserBrief {
   following?: number;

@@ -43,7 +43,7 @@ export default function DiscoverScreen() {
 
   useEffect(() => setDraft(query), [query]);
 
-  const result = useResource<SearchResult>(`/api/search?q=${encodeURIComponent(query)}&limit=8`);
+  const result = useResource<SearchResult>(`/api/search?q=${encodeURIComponent(query)}&limit=8`, { refreshOnBump: true });
   const data = result.data;
 
   function submit() {

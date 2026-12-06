@@ -1,6 +1,6 @@
 import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
-import { Image as RNImage, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image as RNImage, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ChevronLeft, ChevronRight, Play, X } from 'lucide-react-native';
 
 import { colors } from '@/constants/theme';
@@ -10,8 +10,8 @@ import type { PostItem } from '@/lib/types';
 type MediaPost = Pick<PostItem, 'image' | 'images' | 'videos'>;
 
 const STRIP_GAP = 8;
-/** 3+ 图条带统一卡片宽高比（高度不变，宽度略窄于 1:1 方便露出第 3 张） */
-const STRIP_CARD_RATIO = 0.88;
+/** 条带卡片默认宽高比（图片尺寸加载前兜底） */
+const DEFAULT_CARD_RATIO = 0.92;
 const TRANSITION_SLIDE = 'transform 400ms cubic-bezier(0.22, 1, 0.36, 1)';
 const TRANSITION_BOUNCE = 'transform 380ms cubic-bezier(0.22, 1.18, 0.36, 1)';
 
@@ -100,9 +100,10 @@ export function PostMedia({ post }: { post: MediaPost }) {
   );
 }
 
-/** Web 单图：保留自然比例（限高 440px），独立圆角 + 细描边，点击放大预览 */
+/** Web 单图（参照 Threads）：按原图自然比例自适应缩放，限高不铺满全宽、不强制裁剪 */
 function SingleWebImage({ uri, onOpen }: { uri: string; onOpen: () => void }) {
-  const [ratio, setRatio] = useState(1.25);
+  const { height: winH } = useWindowDimensions();
+  const maxH = Math.min(420, Math.max(280, Math.round(winH * 0.5)));
   return (
     <View style={styles.singleWrap}>
       {createElement(
@@ -117,23 +118,19 @@ function SingleWebImage({ uri, onOpen }: { uri: string; onOpen: () => void }) {
             e.preventDefault();
             onOpen();
           },
-          style: { width: '100%', cursor: 'pointer' },
+          style: { display: 'inline-block', maxWidth: '100%', cursor: 'pointer' },
         },
         createElement('img', {
           src: uri,
           alt: '',
           draggable: false,
           'data-testid': 'media-strip-img',
-          onLoad: (e: any) => {
-            const { naturalWidth: w, naturalHeight: h } = e.currentTarget || {};
-            if (w > 0 && h > 0) setRatio(Math.min(1.78, Math.max(0.75, w / h)));
-          },
           style: {
-            width: '100%',
-            maxHeight: 440,
-            aspectRatio: `${ratio}`,
-            objectFit: 'cover',
             display: 'block',
+            width: 'auto',
+            height: 'auto',
+            maxWidth: '100%',
+            maxHeight: maxH,
             borderRadius: 10,
             border: `1px solid ${colors.border}`,
             backgroundColor: colors.accent,
@@ -146,9 +143,10 @@ function SingleWebImage({ uri, onOpen }: { uri: string; onOpen: () => void }) {
   );
 }
 
-/** Web 多图条带（参照 Threads）：限高紧凑卡片 + 统一等宽等高 + 独立圆角描边 + GPU translate3d 跟手拖动/惯性/回弹 + 悬停左右箭头 */
+/** Web 多图条带（参照 Threads）：限高紧凑卡片 + 按每张图自然宽高比自适应宽度 + 独立圆角描边 + GPU translate3d 拖动/惯性/回弹 */
 function MediaStrip({ uris, onOpen }: { uris: string[]; onOpen: (idx: number) => void }) {
   const [boxW, setBoxW] = useState(0);
+  const [ratios, setRatios] = useState<Record<number, number>>({});
   const [edges, setEdges] = useState({ prev: false, next: false });
 
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -165,15 +163,13 @@ function MediaStrip({ uris, onOpen }: { uris: string[]; onOpen: (idx: number) =>
     clickedIdx: -1,
   });
 
-  const isTwo = uris.length === 2;
-  // 参照 Threads：详情与信息流高度收窄在 ~238–250px（2 张略微充裕到 260px）
+  // 参照 Threads：信息流多图高度约 228–248px，保持紧凑不占屏
   const stripH = boxW
-    ? Math.min(isTwo ? 260 : 250, Math.max(180, Math.round(boxW * (isTwo ? 0.42 : 0.4))))
-    : 244;
+    ? Math.min(248, Math.max(176, Math.round(boxW * 0.39)))
+    : 232;
 
-  // 所有卡片等宽等高：2 张均分铺满内容区；3+ 张统一缩窄为 STRIP_CARD_RATIO（约 0.88），保证尺寸整齐一致
-  const cardW = isTwo && boxW > 0 ? (boxW - STRIP_GAP) / 2 : Math.round(stripH * STRIP_CARD_RATIO);
-  const totalW = uris.length * cardW + Math.max(0, uris.length - 1) * STRIP_GAP;
+  const cardWidths = uris.map((_, i) => Math.round(stripH * (ratios[i] ?? DEFAULT_CARD_RATIO)));
+  const totalW = cardWidths.reduce((sum, w) => sum + w, 0) + Math.max(0, uris.length - 1) * STRIP_GAP;
   const maxOff = boxW > 0 ? Math.max(0, totalW - boxW) : 0;
   maxOffRef.current = maxOff;
 
@@ -363,8 +359,15 @@ function MediaStrip({ uris, onOpen }: { uris: string[]; onOpen: (idx: number) =>
               draggable: false,
               'data-strip-idx': i,
               'data-testid': 'media-strip-img',
+              onLoad: (e: any) => {
+                const { naturalWidth: w, naturalHeight: h } = e.currentTarget || {};
+                if (w > 0 && h > 0) {
+                  const next = Math.min(1.65, Math.max(0.60, w / h));
+                  setRatios((cur) => (cur[i] === next ? cur : { ...cur, [i]: next }));
+                }
+              },
               style: {
-                width: cardW,
+                width: cardWidths[i],
                 height: '100%',
                 flexShrink: 0,
                 objectFit: 'cover',

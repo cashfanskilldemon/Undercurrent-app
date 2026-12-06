@@ -35,7 +35,7 @@ export default function NotificationsScreen() {
   const { wide } = useBreakpoint();
   const { userId } = useSession();
   // 未登录不请求（后端会返回 401），直接给登录引导
-  const feed = useResource<NotificationPage>(userId ? '/api/notifications?size=50' : null);
+  const feed = useResource<NotificationPage>(userId ? '/api/notifications?size=50' : null, { refreshOnBump: true });
 
   useEffect(() => {
     if (userId == null) {
@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
   readAllDisabled: { opacity: 0.4 },
   readAllText: { fontSize: 13, color: colors.foreground },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: space.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  rowUnread: { backgroundColor: 'rgba(197,233,92,0.04)' },
+  rowUnread: { backgroundColor: colors.elevated },
   systemAvatar: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   typeBadge: { position: 'absolute', right: -2, bottom: -2, width: 18, height: 18, borderRadius: 9, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.background },
   rowMain: { flex: 1 },

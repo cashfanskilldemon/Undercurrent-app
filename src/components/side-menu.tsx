@@ -176,7 +176,7 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
           pressed && styles.pressed,
         ]}
         accessibilityLabel="打开菜单">
-        <Menu size={22} strokeWidth={1.8} color={open && !closing ? colors.strong : colors.mutedForeground} />
+        <Menu size={22} strokeWidth={2.35} color={open && !closing ? colors.strong : colors.foreground} />
       </Pressable>
 
       {open ? (

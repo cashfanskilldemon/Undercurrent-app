@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -53,6 +53,17 @@ export default function PostsScreen() {
   const [channel, setChannel] = useState('全部');
   const meta = useResource<Meta>('/api/meta');
   const feed = usePaged<PostItem>('/api/posts', { channel }, 10);
+  const mounted = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!mounted.current) {
+        mounted.current = true;
+        return;
+      }
+      feed.refresh();
+    }, [feed.refresh]),
+  );
 
   // 后端暂无搜索接口：在已加载的帖子中按关键词 + 高级条件客户端过滤
   const visible = useMemo(() => {

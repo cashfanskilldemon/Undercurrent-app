@@ -161,7 +161,7 @@ export function SideNav() {
         <View style={[styles.brandRow, { paddingLeft: Math.round((sideNavWidth - 34) / 2) }]} pointerEvents="none">
           <Logo size={34} />
           {showWordmark ? (
-            <Text style={[styles.brandText, Platform.OS === 'web' && styles.brandTextWeb]} numberOfLines={1}>
+            <Text testID="brand-wordmark" style={[styles.brandText, Platform.OS === 'web' && styles.brandTextWeb]} numberOfLines={1}>
               UNDERCURRENT
             </Text>
           ) : null}
@@ -170,7 +170,7 @@ export function SideNav() {
 
       {/* LOGO 旁的菜单：外观 / 声音 / 设置 / 报告问题 / 退出 */}
       <SideMenu
-        left={showWordmark ? sideNavWidth + 125 : sideNavWidth - 14}
+        left={showWordmark ? sideNavWidth + 134 : sideNavWidth - 14}
         top={Math.max(insets.top, compactH ? 14 : 20) + 5}
       />
 
@@ -246,10 +246,10 @@ const styles = StyleSheet.create({
   /** 品牌文字标：纯白、字号比导航大一号、圆体（Web 用内置 Nunito） */
   brandText: {
     marginLeft: 10,
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '600',
-    letterSpacing: 1.6,
+    fontSize: 15,
+    lineHeight: 19,
+    fontWeight: '700',
+    letterSpacing: 1.5,
     color: colors.strong,
   },
   brandTextWeb: { fontFamily: 'Undercurrent Rounded' },

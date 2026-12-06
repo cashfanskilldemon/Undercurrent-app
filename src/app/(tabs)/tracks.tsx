@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { Upload } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,7 +9,6 @@ import { EmptyView, ErrorView, FootLoading } from '@/components/feedback';
 import { TrackRow } from '@/components/track-row';
 import { colors, radius, space, type } from '@/constants/theme';
 import { useComposer } from '@/lib/composer';
-import { useRefreshSeq } from '@/lib/refresh';
 import type { Meta, TrackItem } from '@/lib/types';
 import { usePaged, useResource } from '@/lib/use-paged';
 import { useBreakpoint } from '@/lib/use-breakpoint';
@@ -28,9 +27,17 @@ export default function TracksScreen() {
   const [sort, setSort] = useState<string>('latest');
   const meta = useResource<Meta>('/api/meta');
   const feed = usePaged<TrackItem>('/api/tracks', { genre, sort }, 10);
-  const refreshSeq = useRefreshSeq();
+  const mounted = useRef(false);
 
-  useFocusEffect(useCallback(() => { feed.refresh(); }, [refreshSeq]));
+  useFocusEffect(
+    useCallback(() => {
+      if (!mounted.current) {
+        mounted.current = true;
+        return;
+      }
+      feed.refresh();
+    }, [feed.refresh]),
+  );
 
   const genres = meta.data?.genres ?? [];
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from './api';
+import { useRefreshSeq } from './refresh';
 import type { Paged } from './types';
 
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -21,6 +22,8 @@ export function usePaged<T>(path: string, query: Query = {}, size = 10) {
 
   const alive = useRef(true);
   const seq = useRef(0);
+  const refreshSeq = useRefreshSeq();
+  const lastRefreshSeq = useRef(refreshSeq);
 
   const fetchPage = useCallback(
     async (targetPage: number, mode: 'first' | 'more' | 'refresh') => {
@@ -60,6 +63,13 @@ export function usePaged<T>(path: string, query: Query = {}, size = 10) {
     };
   }, [fetchPage]);
 
+  // 发帖/上传等全局 bumpRefresh 触发时，所有挂载中的分页列表立刻无感拉最新第一页
+  useEffect(() => {
+    if (refreshSeq === lastRefreshSeq.current) return;
+    lastRefreshSeq.current = refreshSeq;
+    fetchPage(1, 'refresh');
+  }, [refreshSeq, fetchPage]);
+
   const loadMore = useCallback(() => {
     if (loading || loadingMore || refreshing || !hasMore) return;
     fetchPage(page + 1, 'more');
@@ -77,28 +87,38 @@ export function usePaged<T>(path: string, query: Query = {}, size = 10) {
   );
 }
 
-/** 一次性资源（meta / 详情） */
-export function useResource<T>(path: string | null) {
+/** 一次性资源（meta / 详情 / 主页）：支持静默刷新与订阅全局 bumpRefresh */
+export function useResource<T>(path: string | null, opts?: { refreshOnBump?: boolean }) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(Boolean(path));
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
+  const seq = useRef(0);
+  const refreshSeq = useRefreshSeq();
+  const lastRefreshSeq = useRef(refreshSeq);
+  const refreshOnBump = Boolean(opts?.refreshOnBump);
 
-  const reload = useCallback(async () => {
-    if (!path) return;
-    setLoading(true);
-    try {
-      const res = await api.get<T>(path);
-      if (alive.current) {
-        setData(res);
-        setError(null);
+  const reload = useCallback(
+    async (silent = false) => {
+      if (!path) return;
+      const mySeq = ++seq.current;
+      if (!silent) setLoading(true);
+      try {
+        const res = await api.get<T>(path);
+        if (alive.current && mySeq === seq.current) {
+          setData(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (alive.current && mySeq === seq.current && !silent) {
+          setError(e instanceof Error ? e.message : '加载失败');
+        }
+      } finally {
+        if (alive.current && mySeq === seq.current && !silent) setLoading(false);
       }
-    } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : '加载失败');
-    } finally {
-      if (alive.current) setLoading(false);
-    }
-  }, [path]);
+    },
+    [path],
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -108,5 +128,14 @@ export function useResource<T>(path: string | null) {
     };
   }, [reload]);
 
-  return { data, loading, error, reload, setData };
+  useEffect(() => {
+    if (refreshSeq === lastRefreshSeq.current) return;
+    lastRefreshSeq.current = refreshSeq;
+    if (refreshOnBump) reload(true);
+  }, [refreshSeq, refreshOnBump, reload]);
+
+  return useMemo(
+    () => ({ data, loading, error, reload, setData }),
+    [data, loading, error, reload],
+  );
 }
