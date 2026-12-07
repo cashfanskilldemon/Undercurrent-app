@@ -97,14 +97,15 @@ export default function RootLayout() {
   }, []);
 
   // 只在 Web 宽屏生效：≥768 左导航，≥1120 右栏；App 恒为单列
-  const { wide, xl, width, sideNavWidth, railWidth, centerMaxWidth, profileMaxWidth } = useBreakpoint();
+  const { wide, xl, width, sideNavWidth, railWidth, centerMaxWidth, profileMaxWidth, pluginsMaxWidth } = useBreakpoint();
 
   // 登录相关页面整屏独占：不显示左导航 / 右栏，也不限制中列宽度
   const pathname = usePathname();
   const authPage = AUTH_ROUTES.includes(pathname);
   const bare = FULLSCREEN_ROUTES.includes(pathname);
-  // 个人主页 / 他人主页不放右栏推荐关注（参照 Instagram：主页没有推荐列）
-  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/');
+  const isPlugins = pathname.startsWith('/plugins');
+  // 个人主页 / 他人主页 / 插件库不放右栏推荐关注，给内容与多列网格留出完整宽度
+  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/') || isPlugins;
 
   // 没登录只能待在登录相关页；已登录就不用再进这些页（引导页需要登录，不受这条限制）
   if (userId == null && !authPage) {
@@ -118,7 +119,7 @@ export default function RootLayout() {
    * 中列相对视口尽量居中，同时为中列与右栏之间保留最小呼吸间距（避免 1120–1280 窄桌面上中列贴死右栏）。
    */
   const railVisible = xl && !bare && !hideRail;
-  const centerMax = hideRail ? profileMaxWidth : centerMaxWidth;
+  const centerMax = isPlugins ? pluginsMaxWidth : hideRail ? profileMaxWidth : centerMaxWidth;
   const freeSpace = Math.max(0, width - sideNavWidth - (railVisible ? railWidth : 0) - centerMax);
   const minRightGap = width >= 1440 ? 36 : 28;
   const centerOffset = xl

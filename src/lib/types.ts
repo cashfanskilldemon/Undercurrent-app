@@ -116,6 +116,7 @@ export interface PluginItem {
   knobs: number;
   tagline?: string | null;
   description?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface Channel {

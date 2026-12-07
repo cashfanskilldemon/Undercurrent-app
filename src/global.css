@@ -620,3 +620,271 @@ body::-webkit-scrollbar,
 [data-testid^='user-story-']:active {
   transform: scale(0.96);
 }
+
+/* 插件库：4 列自适应网格 + Subgrid 行对齐 + 悬停抬升 */
+[data-testid='uc-plugin-search'],
+[data-testid='uc-plugin-search']:focus,
+[data-testid='uc-plugin-search']:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+[data-testid='uc-plugin-grid'] {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 1080px) {
+  [data-testid='uc-plugin-grid'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  [data-testid='uc-plugin-grid'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  [data-testid='uc-plugin-grid'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+[data-testid='uc-plugin-card'] {
+  display: grid !important;
+  grid-row: span 4;
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: subgrid;
+  row-gap: 10px;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+[data-testid='uc-plugin-card'] [data-testid='uc-plugin-art'] {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+[data-testid='uc-plugin-card']:hover {
+  transform: translateY(-3px);
+  border-color: var(--uc-border-strong) !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+:root[data-theme='light'] [data-testid='uc-plugin-card']:hover {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.08);
+}
+[data-testid='uc-plugin-card']:hover [data-testid='uc-plugin-art'] {
+  transform: scale(1.04);
+}
+[data-testid='uc-plugin-card']:active {
+  transform: translateY(-1px) scale(0.99);
+}
+[data-testid='uc-plugin-card']:focus:not(:focus-visible) {
+  outline: none;
+}
+[data-testid='uc-plugin-card']:focus-visible {
+  outline: 2px solid var(--uc-strong);
+  outline-offset: 2px;
+}
+
+/* 插件详情分栏弹窗：淡入缩放进入 + 阻止滚动穿透底层页面 */
+@keyframes uc-plugin-modal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes uc-plugin-modal-pop {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+[data-testid='uc-plugin-modal-backdrop'] {
+  animation: uc-plugin-modal-fade 160ms ease-out both;
+}
+[data-testid='uc-plugin-modal'] {
+  overscroll-behavior: contain;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-testid='uc-plugin-modal'] {
+    animation: uc-plugin-modal-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+[data-testid='uc-plugin-modal-scroll'] {
+  overscroll-behavior: contain;
+}
+[data-testid='uc-plugin-download-btn'] {
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 150ms ease;
+}
+[data-testid='uc-plugin-download-btn']:hover {
+  opacity: 0.88;
+}
+[data-testid='uc-plugin-download-btn']:active {
+  transform: scale(0.96);
+}
+
+/* 帖子互动栏（点赞 / 评论 / 转发 / 分享 / 收藏）：悬停圆底、按压回缩、点击弹性动效 */
+[data-testid^='uc-action-like'],
+[data-testid^='uc-action-reply'],
+[data-testid^='uc-action-repost'],
+[data-testid^='uc-action-share'],
+[data-testid^='uc-action-save'] {
+  cursor: pointer;
+  border-radius: 8px;
+}
+[data-testid='uc-action-like']:focus:not(:focus-visible),
+[data-testid='uc-action-reply']:focus:not(:focus-visible),
+[data-testid='uc-action-repost']:focus:not(:focus-visible),
+[data-testid='uc-action-share']:focus:not(:focus-visible),
+[data-testid='uc-action-save']:focus:not(:focus-visible) {
+  outline: none;
+}
+[data-testid='uc-action-like']:focus-visible,
+[data-testid='uc-action-reply']:focus-visible,
+[data-testid='uc-action-repost']:focus-visible,
+[data-testid='uc-action-share']:focus-visible,
+[data-testid='uc-action-save']:focus-visible {
+  outline: 2px solid var(--uc-strong);
+  outline-offset: 4px;
+}
+
+/* 图标背后居中的圆形悬浮背景（不改变图标左对齐位置） */
+[data-testid^='uc-action-icon-'],
+[data-testid^='uc-anim-'] {
+  transition: transform 120ms ease-out;
+  will-change: transform;
+}
+[data-testid^='uc-action-icon-']::before,
+[data-testid^='uc-anim-']::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.08);
+  opacity: 0;
+  transform: scale(0.75);
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease;
+}
+:root[data-theme='light'] [data-testid^='uc-action-icon-']::before,
+:root[data-theme='light'] [data-testid^='uc-anim-']::before {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+[data-testid='uc-action-like']:hover [data-testid^='uc-action-icon-']::before,
+[data-testid='uc-action-like']:hover [data-testid^='uc-anim-']::before {
+  background-color: rgba(255, 59, 69, 0.14);
+}
+[data-testid^='uc-action-']:hover [data-testid^='uc-action-icon-']::before,
+[data-testid^='uc-action-']:hover [data-testid^='uc-anim-']::before {
+  opacity: 1;
+  transform: scale(1);
+}
+[data-testid^='uc-action-']:hover [data-testid^='uc-action-icon-'] svg {
+  transform: scale(1.06);
+}
+[data-testid^='uc-action-'] svg {
+  transition: transform 140ms ease-out;
+}
+[data-testid^='uc-action-']:active [data-testid^='uc-action-icon-'] svg,
+[data-testid^='uc-action-']:active [data-testid^='uc-anim-'] svg {
+  transform: scale(0.84);
+}
+
+/* 计数文字颜色平滑过渡 */
+[data-testid^='uc-action-count-'] {
+  transition: color 160ms ease;
+}
+[data-testid='uc-action-like']:hover [data-testid='uc-action-count-like'] {
+  color: var(--uc-destructive) !important;
+}
+[data-testid='uc-action-like']:hover svg {
+  stroke: var(--uc-destructive);
+}
+
+/* 点击瞬间的物理动效（尊重系统减少动态效果偏好） */
+@media (prefers-reduced-motion: no-preference) {
+  [data-testid='uc-anim-like-on'] svg {
+    animation: uc-heart-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-testid='uc-anim-like-on']::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 999px;
+    border: 1.5px solid var(--uc-destructive);
+    pointer-events: none;
+    animation: uc-burst-ring 420ms ease-out both;
+  }
+  [data-testid='uc-anim-like-off'] svg {
+    animation: uc-soft-tap 220ms ease-out both;
+  }
+
+  [data-testid='uc-anim-save-on'] svg {
+    animation: uc-bookmark-pop 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-testid='uc-anim-save-on']::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 999px;
+    border: 1.5px solid var(--uc-primary);
+    pointer-events: none;
+    animation: uc-burst-ring 340ms ease-out both;
+  }
+  [data-testid='uc-anim-save-off'] svg {
+    animation: uc-soft-tap 200ms ease-out both;
+  }
+
+  [data-testid='uc-anim-reply-tap'] svg {
+    animation: uc-bubble-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  [data-testid='uc-anim-repost-tap'] svg {
+    animation: uc-repost-spin 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-testid='uc-anim-share-tap'] svg {
+    animation: uc-share-nudge 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes uc-heart-pop {
+  0% { transform: scale(0.76); }
+  40% { transform: scale(1.32); }
+  70% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+@keyframes uc-soft-tap {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.82); }
+  100% { transform: scale(1); }
+}
+@keyframes uc-bookmark-pop {
+  0% { transform: translateY(0) scale(1); }
+  32% { transform: translateY(2px) scale(0.86); }
+  66% { transform: translateY(-3px) scale(1.22); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes uc-bubble-pop {
+  0% { transform: scale(1); }
+  38% { transform: scale(0.82); }
+  72% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+@keyframes uc-repost-spin {
+  0% { transform: rotate(0deg) scale(1); }
+  55% { transform: rotate(180deg) scale(1.14); }
+  100% { transform: rotate(180deg) scale(1); }
+}
+@keyframes uc-share-nudge {
+  0% { transform: translate(0, 0) scale(1); }
+  45% { transform: translate(2.5px, -2.5px) scale(1.12); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+@keyframes uc-burst-ring {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}

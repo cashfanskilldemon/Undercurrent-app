@@ -26,6 +26,8 @@ export function useBreakpoint() {
     isWeb && width >= 1600 ? Math.round(clamp(width * 0.37, CENTER_MAX_WIDTH, 720)) : CENTER_MAX_WIDTH;
   const profileMaxWidth =
     isWeb && width >= 1600 ? Math.round(clamp(width * 0.56, 935, 1040)) : 935;
+  const pluginsMaxWidth =
+    isWeb && width >= 1440 ? Math.round(clamp(width * 0.76, 1120, 1240)) : 1120;
 
   return {
     isWeb,
@@ -37,5 +39,6 @@ export function useBreakpoint() {
     railWidth,
     centerMaxWidth,
     profileMaxWidth,
+    pluginsMaxWidth,
   };
 }
