@@ -115,6 +115,12 @@ export interface PluginItem {
   hue: number;
   knobs: number;
   tagline?: string | null;
+  /** 封面图路径 /plugin-covers/xxx */
+  cover?: string | null;
+  /** 插件包/安装包路径 /plugin-files/xxx */
+  filePath?: string | null;
+  /** 下载时展示的原始文件名 */
+  fileName?: string | null;
   description?: string | null;
   updatedAt?: string | null;
 }

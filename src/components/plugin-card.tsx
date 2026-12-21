@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Check, ChevronLeft, ChevronRight, Copy, Download, Star, X } from 'lucide-react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { Avatar } from '@/components/avatar';
 import { colors, hueColor, radius, space, type } from '@/constants/theme';
+import { API_BASE } from '@/lib/api';
 import { formatCount, formatPrice } from '@/lib/format';
 import type { PluginItem } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
@@ -46,6 +47,13 @@ export function PluginCover({
         !rounded && { borderRadius: 0 },
       ]}>
       <View testID="uc-plugin-art" style={StyleSheet.absoluteFill}>
+        {plugin.cover ? (
+          <Image
+            source={{ uri: plugin.cover.startsWith('http') ? plugin.cover : `${API_BASE}${plugin.cover}` }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+          />
+        ) : (
         <Svg width="100%" height="100%" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice">
           <Defs>
             <LinearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
@@ -162,6 +170,7 @@ export function PluginCover({
             </>
           )}
         </Svg>
+        )}
       </View>
 
       {/* 右上角系统徽章 */}
@@ -321,6 +330,18 @@ export function PluginDetailModal({
   };
 
   const triggerDownload = () => {
+    if (plugin?.filePath) {
+      const url = plugin.filePath.startsWith('http')
+        ? plugin.filePath
+        : `${API_BASE}${plugin.filePath}`;
+      // 后端静态目录直接下载，download 属性用原始文件名
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = plugin.fileName || plugin.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
     setDownloaded(true);
     setTimeout(() => setDownloaded(false), 2600);
   };

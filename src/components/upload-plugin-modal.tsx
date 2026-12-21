@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { X } from 'lucide-react-native';
+import { createElement, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FileArchive, Image as ImageIcon, X } from 'lucide-react-native';
 
-import { colors, radius, space, type } from '@/constants/theme';
-import { api, ApiError } from '@/lib/api';
+import { colors, radius, type } from '@/constants/theme';
+import { API_BASE, api, ApiError, getAuthToken } from '@/lib/api';
+import { pickImageDataUrl } from '@/lib/image-upload';
 import type { PluginItem } from '@/lib/types';
 
 const CATEGORIES = ['合成器', '效果器', '鼓机', '采样包', '预设包'];
@@ -31,6 +32,13 @@ export function UploadPluginModal({
   const [fileSize, setFileSize] = useState('');
   const [hue, setHue] = useState('122');
   const [knobs, setKnobs] = useState('4');
+  const [cover, setCover] = useState('');
+  const [coverPreview, setCoverPreview] = useState('');
+  const [filePath, setFilePath] = useState('');
+  const [packageName, setPackageName] = useState('');
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const fileInputRef = useRef<any>(null);
   const [busy, setBusy] = useState(false);
 
   const toggle = (list: string[], set: (v: string[]) => void, item: string) =>
@@ -40,6 +48,52 @@ export function UploadPluginModal({
     setName(''); setCategory('效果器'); setPrice('0'); setTagline(''); setDescription('');
     setFormats(['VST3', 'AU']); setOs(['Windows', 'macOS']);
     setVersion('1.0.0'); setFileSize(''); setHue('122'); setKnobs('4');
+    setCover(''); setCoverPreview(''); setFilePath(''); setPackageName('');
+  };
+
+  /** 选封面图 → 上传到 /api/plugins/upload-cover → 存返回路径 */
+  const pickCover = async () => {
+    const picked = await pickImageDataUrl();
+    if (!picked.ok) { if (picked.error) Alert.alert('选图失败', picked.error); return; }
+    setUploadingCover(true);
+    try {
+      const r = await api.post<{ path: string }>('/api/plugins/upload-cover', { data: picked.dataUrl });
+      setCover(r.path);
+      setCoverPreview(picked.dataUrl!);
+    } catch (e) {
+      Alert.alert('封面上传失败', e instanceof ApiError ? e.message : '请稍后重试');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  /** 选插件包/安装包 → multipart 直传 → 存 path + 原始文件名 */
+  const pickPackage = async () => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    const file = input.files?.[0] as File | undefined;
+    if (!file) return;
+    const token = getAuthToken();
+    if (!token) { Alert.alert('登录已失效，请重新登录'); return; }
+    setUploadingFile(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch(`${API_BASE}/api/plugins/upload-file`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.code !== 0) throw new Error(json?.message ?? '上传失败');
+      setFilePath(json.data.path);
+      setPackageName(json.data.fileName || file.name);
+    } catch (e) {
+      Alert.alert('文件上传失败', e instanceof Error ? e.message : '请稍后重试');
+    } finally {
+      setUploadingFile(false);
+      input.value = '';
+    }
   };
 
   const submit = async () => {
@@ -59,6 +113,9 @@ export function UploadPluginModal({
         os,
         version: version.trim() || undefined,
         fileSize: fileSize.trim() || undefined,
+        cover: cover || undefined,
+        filePath: filePath || undefined,
+        fileName: packageName || undefined,
         hue: Number(hue) || 0,
         knobs: Number(knobs) || 0,
       });
@@ -86,6 +143,48 @@ export function UploadPluginModal({
           </View>
 
           <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
+            <Field label="封面图片">
+              <Pressable testID="uc-plugin-upload-cover" onPress={pickCover} style={styles.uploadBox}>
+                {uploadingCover ? (
+                  <ActivityIndicator color={colors.mutedForeground} />
+                ) : coverPreview ? (
+                  <Image source={{ uri: coverPreview }} style={styles.coverPreview} resizeMode="cover" />
+                ) : (
+                  <>
+                    <ImageIcon size={22} color={colors.mutedForeground} strokeWidth={1.6} />
+                    <Text style={styles.uploadHint}>点击上传封面（jpg / png / gif / webp，≤20MB）</Text>
+                  </>
+                )}
+              </Pressable>
+            </Field>
+
+            <Field label="插件包 / 安装包">
+              <Pressable
+                testID="uc-plugin-upload-file"
+                onPress={() => fileInputRef.current?.click()}
+                style={styles.uploadBox}>
+                {uploadingFile ? (
+                  <ActivityIndicator color={colors.mutedForeground} />
+                ) : (
+                  <>
+                    <FileArchive size={22} color={colors.mutedForeground} strokeWidth={1.6} />
+                    <Text style={styles.uploadHint} numberOfLines={1}>
+                      {packageName || '点击上传 zip / rar / 7z / exe / msi / dmg / pkg（≤100MB）'}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+              {Platform.OS === 'web'
+                ? createElement('input', {
+                    ref: fileInputRef,
+                    type: 'file',
+                    accept: '.zip,.rar,.7z,.tar,.gz,.exe,.msi,.dmg,.pkg,.AppImage',
+                    onChange: pickPackage,
+                    style: { display: 'none' },
+                  })
+                : null}
+            </Field>
+
             <Field label="插件名称" required>
               <TextInput
                 testID="uc-plugin-upload-name"
@@ -262,6 +361,14 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: 22, paddingTop: 16 },
   field: { gap: 8, marginBottom: 16 },
   label: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground },
+  uploadBox: {
+    minHeight: 88, borderRadius: 10, borderWidth: 1, borderColor: colors.borderStrong,
+    borderStyle: 'dashed', backgroundColor: colors.input,
+    alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  uploadHint: { fontSize: 12.5, color: colors.mutedForeground, textAlign: 'center' },
+  coverPreview: { width: '100%', height: 140, borderRadius: 8 },
   input: {
     height: 40, paddingHorizontal: 12, borderRadius: 10,
     backgroundColor: colors.input, borderWidth: StyleSheet.hairlineWidth,
