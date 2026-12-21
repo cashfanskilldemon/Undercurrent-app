@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyView, ErrorView } from '@/components/feedback';
 import { PluginCard, PluginDetailModal } from '@/components/plugin-card';
+import { UploadPluginModal } from '@/components/upload-plugin-modal';
 import { colors, radius, space, type } from '@/constants/theme';
 import type { Meta, Paged, PluginItem } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
@@ -35,6 +36,7 @@ export default function PluginsScreen() {
   const [sort, setSort] = useState<SortKey>('downloads');
   const [keyword, setKeyword] = useState('');
   const [selected, setSelected] = useState<PluginItem | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   const [openFeatured, setOpenFeatured] = useState(true);
   const [openInstruments, setOpenInstruments] = useState(false);
@@ -150,6 +152,12 @@ export default function PluginsScreen() {
               ) : null}
             </View>
             <Pressable
+              testID="uc-plugin-upload-btn"
+              onPress={() => setUploadOpen(true)}
+              style={({ pressed }) => [styles.topBtn, styles.topBtnPrimary, pressed && styles.pressed]}>
+              <Text style={[styles.topBtnText, styles.topBtnTextPrimary]}>上传插件</Text>
+            </Pressable>
+            <Pressable
               testID="uc-plugin-all-btn"
               onPress={jumpToAll}
               style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]}>
@@ -244,6 +252,17 @@ export default function PluginsScreen() {
           )}
         </View>
       </ScrollView>
+
+      <UploadPluginModal
+        visible={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onCreated={(plugin) => {
+          setCategory('全部');
+          setKeyword('');
+          res.reload();
+          setSelected(plugin);
+        }}
+      />
 
       <PluginDetailModal
         plugin={selected}
@@ -389,6 +408,9 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   topBtnText: { fontSize: 13, fontWeight: '600', color: colors.strong },
+  /* 上传插件：纯黑白主按钮（白底黑字），和「全部资源」次级描边按钮区分 */
+  topBtnPrimary: { backgroundColor: colors.primary, borderColor: colors.primary },
+  topBtnTextPrimary: { color: colors.primaryForeground },
   pressed: { opacity: 0.72 },
 
   panel: {
