@@ -290,7 +290,10 @@ export function FollowListSheet({
                 onOpen={() => openUser(shown.user)}
                 onEnter={() => resumeHover(shown)}
                 onLeave={cancelHover}
-                onMessage={() => Alert.alert('消息', '私信功能还没接，先占个位')}
+                onMessage={() => {
+                  onClose();
+                  router.push(`/messages?to=${encodeURIComponent(shown.user.handle)}` as any);
+                }}
                 onHeight={setHoverH}
               />
             </Animated.View>

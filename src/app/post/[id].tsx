@@ -1,35 +1,64 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { BadgeCheck, Heart, Play, Send } from 'lucide-react-native';
+import { ArrowLeft, BadgeCheck, Heart, Send } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionBar } from '@/components/action-bar';
 import { Avatar } from '@/components/avatar';
+import { EmbeddedTrackCard } from '@/components/embedded-track-card';
 import { ErrorView } from '@/components/feedback';
 import { PostMedia } from '@/components/post-media';
 import { colors, icon, radius, space, type } from '@/constants/theme';
 import { api } from '@/lib/api';
-import { formatCount, formatDuration, relativeTime } from '@/lib/format';
+import { formatCount, relativeTime } from '@/lib/format';
+import { useAudioPlayer } from '@/lib/player';
 import { bumpRefresh } from '@/lib/refresh';
 import type { Reply, PostDetail } from '@/lib/types';
+import { useBreakpoint } from '@/lib/use-breakpoint';
 import { usePostActions } from '@/lib/use-post-actions';
 import { useResource } from '@/lib/use-paged';
 
 export default function PostDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width } = useBreakpoint();
+  const { current: playingTrack } = useAudioPlayer();
+  const showInlineBack = Platform.OS !== 'web' || width < 900;
   const inputRef = useRef<any>(null);
   const { data, loading, error, reload } = useResource<PostDetail>(id ? `/api/posts/${id}` : null);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [replyErr, setReplyErr] = useState<string | null>(null);
 
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/home'));
+
   if (error) return <ErrorView message={error} onRetry={reload} />;
   if (!data) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.loading}>{loading ? '加载中…' : '没有找到这条帖子'}</Text>
+      <View style={styles.screen}>
+        {showInlineBack ? (
+          <View style={[styles.inlineBackBar, { paddingTop: Math.max(insets.top, 12) }]}>
+            <Pressable onPress={goBack} style={styles.inlineBackBtn} hitSlop={8}>
+              <ArrowLeft size={18} strokeWidth={2.1} color={colors.strong} />
+              <Text style={styles.inlineBackText}>返回</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {/* 与正文等位置的极简骨架，避免「加载中」居中闪跳到顶部 */}
+        {loading ? (
+          <View style={styles.skeleton}>
+            <View style={styles.authorRow}>
+              <View style={styles.skelAvatar} />
+              <View style={styles.skelLineShort} />
+            </View>
+            <View style={styles.skelLineFull} />
+            <View style={styles.skelLineMid} />
+          </View>
+        ) : (
+          <Text style={styles.empty}>没有找到这条帖子</Text>
+        )}
       </View>
     );
   }
@@ -53,9 +82,18 @@ export default function PostDetailScreen() {
 
   return (
     <KeyboardAvoidingView
+      testID="uc-post-detail"
       style={styles.screen}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={90}>
+      {showInlineBack ? (
+        <View style={[styles.inlineBackBar, { paddingTop: Math.max(insets.top, 12) }]}>
+          <Pressable onPress={goBack} style={styles.inlineBackBtn} hitSlop={8}>
+            <ArrowLeft size={18} strokeWidth={2.1} color={colors.strong} />
+            <Text style={styles.inlineBackText}>返回</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: space.xl }}>
@@ -74,7 +112,11 @@ export default function PostDetailScreen() {
 
       {replyErr ? <Text style={styles.replyErr}>{replyErr}</Text> : null}
 
-      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+      <View
+        style={[
+          styles.composer,
+          { paddingBottom: Math.max(insets.bottom, 10), marginBottom: playingTrack ? 70 : 0 },
+        ]}>
         {data.commentsDisabled ? (
           <Text style={styles.disabledTip}>作者已关闭评论</Text>
         ) : (
@@ -157,23 +199,7 @@ function PostBody({ post, onFocusReply }: { post: PostDetail; onFocusReply: () =
 
       <PostMedia post={post} />
 
-      {track ? (
-        <View style={styles.trackCard}>
-          <View style={styles.trackCover}>
-            <Play size={18} strokeWidth={2} color={colors.primary} fill={colors.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.trackTitle} numberOfLines={1}>
-              {track.title}
-            </Text>
-            <Text style={styles.meta} numberOfLines={1}>
-              {[track.bpm ? `${track.bpm} BPM` : null, formatDuration(track.durationSec)]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </View>
-        </View>
-      ) : null}
+      {track ? <EmbeddedTrackCard track={track} artist={post.author} /> : null}
 
       <View style={styles.stats}>
         <Text style={styles.meta}>
@@ -224,8 +250,26 @@ function ReplyRow({ reply }: { reply: Reply }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  loading: { ...type.small, color: colors.mutedForeground },
+  inlineBackBar: {
+    paddingHorizontal: space.lg,
+    paddingBottom: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  inlineBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+    paddingRight: 10,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  inlineBackText: { ...type.label, color: colors.strong, fontWeight: '600' },
+  skeleton: { padding: space.lg, gap: 12 },
+  skelAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.elevated },
+  skelLineShort: { width: 120, height: 14, borderRadius: 7, backgroundColor: colors.elevated },
+  skelLineFull: { width: '92%', height: 14, borderRadius: 7, backgroundColor: colors.elevated },
+  skelLineMid: { width: '64%', height: 14, borderRadius: 7, backgroundColor: colors.elevated },
   body: { padding: space.lg, gap: 10 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   authorMain: { flex: 1 },
@@ -235,25 +279,6 @@ const styles = StyleSheet.create({
   bodyText: { ...type.body, fontSize: 15, lineHeight: 23, fontWeight: '400', color: colors.strong },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tag: { ...type.small, color: colors.primary },
-  trackCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: radius.lg,
-    backgroundColor: colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  trackCover: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.elevated,
-  },
-  trackTitle: { ...type.label, color: colors.foreground },
   stats: { marginTop: 2 },
   replyHead: {
     paddingHorizontal: space.lg,

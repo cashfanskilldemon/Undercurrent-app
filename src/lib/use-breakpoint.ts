@@ -28,6 +28,8 @@ export function useBreakpoint() {
     isWeb && width >= 1600 ? Math.round(clamp(width * 0.56, 935, 1040)) : 935;
   const pluginsMaxWidth =
     isWeb && width >= 1440 ? Math.round(clamp(width * 0.76, 1120, 1240)) : 1120;
+  const exploreMaxWidth =
+    isWeb ? Math.round(clamp(width * 0.78, 1120, 1480)) : 1120;
 
   return {
     isWeb,
@@ -40,5 +42,6 @@ export function useBreakpoint() {
     centerMaxWidth,
     profileMaxWidth,
     pluginsMaxWidth,
+    exploreMaxWidth,
   };
 }

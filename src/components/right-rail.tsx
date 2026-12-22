@@ -268,7 +268,7 @@ export function RightRail() {
                 width={hoverWidth}
                 onOpenProfile={() => router.push(`/u/${p.handle}`)}
                 onToggleFollow={() => toggleFollow(p.id)}
-                onMessage={() => Alert.alert('消息', '私信功能还没接，先占个位')}
+                onMessage={() => router.push(`/messages?to=${encodeURIComponent(p.handle)}` as any)}
                 onEnter={onNameEnter.bind(null, p.id)}
                 onLeave={onNameLeave}
               />

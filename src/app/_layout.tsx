@@ -1,18 +1,21 @@
 import '@/global.css';
 
-import { Redirect, Stack, usePathname } from 'expo-router';
+import { Redirect, Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { ArrowLeft } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ComposerDialog } from '@/components/composer-dialog';
+import { MiniPlayer } from '@/components/mini-player';
 import { RightRail } from '@/components/right-rail';
 import { SideNav } from '@/components/side-nav';
 import { colors } from '@/constants/theme';
 import { setCurrentUserId, setUnauthorizedHandler } from '@/lib/api';
 import { restoreAuth, signOut } from '@/lib/auth';
 import { ComposerProvider } from '@/lib/composer';
+import { AudioPlayerProvider } from '@/lib/player';
 import { SessionContext } from '@/lib/session';
 import { applyTheme, readThemeChoice } from '@/lib/theme-mode';
 import { CENTER_MAX_WIDTH, useBreakpoint } from '@/lib/use-breakpoint';
@@ -97,15 +100,21 @@ export default function RootLayout() {
   }, []);
 
   // 只在 Web 宽屏生效：≥768 左导航，≥1120 右栏；App 恒为单列
-  const { wide, xl, width, sideNavWidth, railWidth, centerMaxWidth, profileMaxWidth, pluginsMaxWidth } = useBreakpoint();
+  const { wide, xl, width, sideNavWidth, railWidth, centerMaxWidth, profileMaxWidth, pluginsMaxWidth, exploreMaxWidth } = useBreakpoint();
 
   // 登录相关页面整屏独占：不显示左导航 / 右栏，也不限制中列宽度
   const pathname = usePathname();
+  const router = useRouter();
   const authPage = AUTH_ROUTES.includes(pathname);
   const bare = FULLSCREEN_ROUTES.includes(pathname);
   const isPlugins = pathname.startsWith('/plugins');
-  // 个人主页 / 他人主页 / 插件库不放右栏推荐关注，给内容与多列网格留出完整宽度
-  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/') || isPlugins;
+  const isDiscover = pathname.startsWith('/discover');
+  const isTracks = pathname.startsWith('/tracks');
+  const isTrackDetail = pathname.startsWith('/track/');
+  const isMessages = pathname.startsWith('/messages') || pathname.startsWith('/notifications');
+  const isPostDetail = pathname.startsWith('/post/');
+  // 个人主页 / 他人主页 / 插件库 / 发现页 / 作品页 / 歌词详情页 / 消息页不放通用右栏，给各自专属布局留出完整画布
+  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/') || isPlugins || isDiscover || isTracks || isTrackDetail || isMessages;
 
   // 没登录只能待在登录相关页；已登录就不用再进这些页（引导页需要登录，不受这条限制）
   if (userId == null && !authPage) {
@@ -119,20 +128,30 @@ export default function RootLayout() {
    * 中列相对视口尽量居中，同时为中列与右栏之间保留最小呼吸间距（避免 1120–1280 窄桌面上中列贴死右栏）。
    */
   const railVisible = xl && !bare && !hideRail;
-  const centerMax = isPlugins ? pluginsMaxWidth : hideRail ? profileMaxWidth : centerMaxWidth;
+  const centerMax = isDiscover
+    ? exploreMaxWidth
+    : isPlugins || isTracks || isTrackDetail || isMessages
+      ? pluginsMaxWidth
+      : hideRail
+        ? profileMaxWidth
+        : centerMaxWidth;
   const freeSpace = Math.max(0, width - sideNavWidth - (railVisible ? railWidth : 0) - centerMax);
   const minRightGap = width >= 1440 ? 36 : 28;
-  const centerOffset = xl
-    ? railVisible
-      ? Math.min(
-          railWidth - sideNavWidth,
-          Math.max(0, freeSpace - minRightGap * 2),
-        )
-      : -sideNavWidth
-    : 0;
+  // 消息页像 Instagram DM 紧贴收起后的左导航并铺满剩余宽度，不留死黑边
+  const centerOffset = isMessages
+    ? 0
+    : xl
+      ? railVisible
+        ? Math.min(
+            railWidth - sideNavWidth,
+            Math.max(0, freeSpace - minRightGap * 2),
+          )
+        : -sideNavWidth
+      : 0;
 
   return (
     <SessionContext.Provider value={{ userId, setUserId }}>
+      <AudioPlayerProvider>
       <ComposerProvider>
       <SafeAreaProvider>
         <StatusBar style="auto" />
@@ -146,34 +165,45 @@ export default function RootLayout() {
               !bare && centerOffset > 0 && { paddingLeft: centerOffset },
               !bare && centerOffset < 0 && { paddingRight: -centerOffset },
             ]}>
-            <View nativeID="uc-center" style={[styles.center, wide && !bare && { maxWidth: centerMax }]}>
+            <View
+              nativeID="uc-center"
+              style={[
+                styles.center,
+                wide && !bare && !isMessages && { maxWidth: centerMax },
+                isMessages && { flex: 1 },
+              ]}>
+              {/* 帖子详情外挂返回圆钮：放在 Stack 外侧避免被转场容器 overflow 裁切，与 44px 作者头像垂直居中对齐（top 20 + 18 = 38px） */}
+              {Platform.OS === 'web' && isPostDetail && width >= 900 ? (
+                <Pressable
+                  testID="uc-post-back-btn"
+                  onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+                  accessibilityLabel="返回"
+                  style={styles.postBackFloating}>
+                  <ArrowLeft size={18} color={colors.strong} strokeWidth={2.1} />
+                </Pressable>
+              ) : null}
               <Stack
                 key={userId ?? 'guest'}
                 screenOptions={{
                   headerShown: false,
+                  // Web 端禁用默认横向推入动画，避免切页抽搐与侧栏溢出晃动
+                  animation: Platform.OS === 'web' ? 'none' : undefined,
                   contentStyle: { backgroundColor: colors.background },
                 }}>
                 <Stack.Screen name="(tabs)" />
-                <Stack.Screen
-                  name="post/[id]"
-                  options={{
-                    headerShown: true,
-                    title: '帖子',
-                    headerStyle: { backgroundColor: colors.background },
-                    headerTintColor: colors.foreground,
-                    headerShadowVisible: false,
-                    headerBackTitle: '返回',
-                  }}
-                />
+                <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
+                <Stack.Screen name="track/[id]" options={{ headerShown: false }} />
               </Stack>
             </View>
           </View>
 
           {railVisible ? <RightRail /> : null}
         </View>
+        {!bare ? <MiniPlayer /> : null}
         <ComposerDialog />
       </SafeAreaProvider>
       </ComposerProvider>
+      </AudioPlayerProvider>
     </SessionContext.Provider>
   );
 }
@@ -194,7 +224,23 @@ const styles = {
   },
   center: {
     width: '100%',
+    position: 'relative' as const,
     backgroundColor: colors.background,
+  },
+  postBackFloating: {
+    position: 'absolute' as const,
+    top: 20,
+    left: -56,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    zIndex: 20,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   centerWide: {
     maxWidth: CENTER_MAX_WIDTH,

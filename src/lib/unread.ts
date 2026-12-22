@@ -1,13 +1,21 @@
 import { useSyncExternalStore } from 'react';
 
-/** 通知未读数：通知页拉取后写入，左导航角标订阅，避免两层组件互相传参 */
-let count = 0;
+/** 通知与私信未读数：页面拉取后写入，左导航角标订阅，避免多层传参 */
+let notifCount = 0;
+let dmCount = 0;
 const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((fn) => fn());
 
 export function setUnreadCount(n: number) {
-  if (count === n) return;
-  count = n;
-  listeners.forEach((fn) => fn());
+  if (notifCount === n) return;
+  notifCount = n;
+  emit();
+}
+
+export function setDmUnreadCount(n: number) {
+  if (dmCount === n) return;
+  dmCount = n;
+  emit();
 }
 
 function subscribe(fn: () => void) {
@@ -15,10 +23,10 @@ function subscribe(fn: () => void) {
   return () => listeners.delete(fn);
 }
 
-function getSnapshot() {
-  return count;
+export function useUnreadCount() {
+  return useSyncExternalStore(subscribe, () => notifCount, () => notifCount);
 }
 
-export function useUnreadCount() {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+export function useDmUnreadCount() {
+  return useSyncExternalStore(subscribe, () => dmCount, () => dmCount);
 }

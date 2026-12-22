@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router';
-import { BadgeCheck, Lock, Play } from 'lucide-react-native';
+import { BadgeCheck, Lock } from 'lucide-react-native';
 import { Alert, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ActionBar } from '@/components/action-bar';
 import { Avatar } from '@/components/avatar';
+import { EmbeddedTrackCard } from '@/components/embedded-track-card';
 import { PostMedia } from '@/components/post-media';
-import { colors, icon, radius, space, type } from '@/constants/theme';
-import { formatDuration, relativeTime } from '@/lib/format';
+import { colors, radius, space, type } from '@/constants/theme';
+import { relativeTime } from '@/lib/format';
 import type { PostItem } from '@/lib/types';
 import { usePostActions } from '@/lib/use-post-actions';
 
@@ -95,23 +96,7 @@ export function PostCard({ post }: { post: PostItem }) {
 
         <PostMedia post={post} />
 
-        {track ? (
-          <View style={styles.attach}>
-            <View style={styles.cover}>
-              <Play size={16} strokeWidth={2} color={colors.primary} fill={colors.primary} />
-            </View>
-            <View style={styles.attachMain}>
-              <Text style={styles.attachTitle} numberOfLines={1}>
-                {track.title}
-              </Text>
-              <Text style={styles.attachMeta} numberOfLines={1}>
-                {[track.bpm ? `${track.bpm} BPM` : null, formatDuration(track.durationSec)]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            </View>
-          </View>
-        ) : null}
+        {track ? <EmbeddedTrackCard track={track} artist={post.author} /> : null}
 
         <ActionBar
           likes={likes}
@@ -168,26 +153,4 @@ const styles = StyleSheet.create({
   body: { ...type.body, fontSize: 15, lineHeight: 22, fontWeight: '400', color: colors.strong, marginTop: 3 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   tag: { fontSize: 13, lineHeight: 18, color: colors.primary },
-  attach: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginTop: space.md,
-    padding: 8,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  cover: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.elevated,
-  },
-  attachMain: { flex: 1 },
-  attachTitle: { ...type.label, color: colors.foreground },
-  attachMeta: { ...type.caption, color: colors.mutedForeground },
 });

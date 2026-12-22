@@ -7,6 +7,7 @@ export type PickResult = { ok: boolean; path?: string; error?: string };
 export type PickFileResult = { ok: boolean; dataUrl?: string; fileName?: string; error?: string };
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime';
+const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 
 /** 发帖媒体选择结果：图走 dataUrl（预览/裁剪），视频保留 File 走 multipart 直传 */
 export type MediaPick = {
@@ -21,11 +22,11 @@ export type MediaPick = {
 };
 
 /** 建一个隐藏 input[type=file]，触发系统选择器，返回选中的文件（multiple=true 可多选） */
-function openFileDialog(multiple = false): Promise<File[]> {
+function openFileDialog(multiple = false, accept = ACCEPT): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = ACCEPT;
+    input.accept = accept;
     input.multiple = multiple;
     // display:none 的 input 在部分浏览器里 click() 不弹选择器，改成移出视口
     input.style.position = 'fixed';
@@ -58,11 +59,11 @@ function openFileDialog(multiple = false): Promise<File[]> {
 }
 
 /** 选图并读成 data URL（不上传） */
-export async function pickImageDataUrl(): Promise<PickFileResult> {
+export async function pickImageDataUrl(accept = IMAGE_ACCEPT): Promise<PickFileResult> {
   if (Platform.OS !== 'web') {
     return { ok: false, error: '原生端暂不支持，请在 Web 端操作' };
   }
-  const files = await openFileDialog();
+  const files = await openFileDialog(false, accept);
   if (!files.length) return { ok: false, error: '' }; // 用户取消，静默
   try {
     const item = await readFileAsDataUrl(files[0]);
@@ -73,11 +74,11 @@ export async function pickImageDataUrl(): Promise<PickFileResult> {
 }
 
 /** 多选图片并全部读成 data URL（不上传），按选择顺序返回 */
-export async function pickImageDataUrls(): Promise<{ ok: boolean; items?: { dataUrl: string; fileName: string }[]; error?: string }> {
+export async function pickImageDataUrls(accept = IMAGE_ACCEPT): Promise<{ ok: boolean; items?: { dataUrl: string; fileName: string }[]; error?: string }> {
   if (Platform.OS !== 'web') {
     return { ok: false, error: '原生端暂不支持，请在 Web 端操作' };
   }
-  const files = await openFileDialog(true);
+  const files = await openFileDialog(true, accept);
   if (!files.length) return { ok: false }; // 用户取消，静默
   try {
     const items = await Promise.all(files.map((f) => readFileAsDataUrl(f)));

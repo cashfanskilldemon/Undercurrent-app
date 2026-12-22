@@ -1,9 +1,82 @@
-import { Bookmark, Heart, MessageCircle, Repeat2, Share2 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
 
-import { colors, icon, space, type } from '@/constants/theme';
+import { colors, space, type } from '@/constants/theme';
 import { formatCount } from '@/lib/format';
+
+/** 互动栏 5 枚极简定制图标（对齐左侧导航圆头描边语汇，viewBox="2 2 20 20"） */
+const ACTION_ICON_SIZE = 19;
+const ACTION_SW = 1.5;
+
+function ActionLikeIcon({ color, filled }: { color: string; filled: boolean }) {
+  return (
+    <Svg width={ACTION_ICON_SIZE} height={ACTION_ICON_SIZE} viewBox="2 2 20 20" fill="none" stroke={color}>
+      <Path
+        d="M12 19.6L5.1 13.1C3.2 11.2 3.2 8 5.2 6.1C7 4.4 9.9 4.7 11.5 6.6L12 7.2L12.5 6.6C14.1 4.7 17 4.4 18.8 6.1C20.8 8 20.8 11.2 18.9 13.1L12 19.6Z"
+        strokeWidth={ACTION_SW}
+        strokeLinejoin="round"
+        fill={filled ? color : 'none'}
+      />
+    </Svg>
+  );
+}
+
+function ActionReplyIcon({ color }: { color: string }) {
+  return (
+    <Svg width={ACTION_ICON_SIZE} height={ACTION_ICON_SIZE} viewBox="2 2 20 20" fill="none" stroke={color}>
+      <Path
+        d="M4.2 12C4.2 7.45 7.65 4.1 12.1 4.1C16.55 4.1 20 7.45 20 11.75C20 16.05 16.55 19.3 12.1 19.3C10.85 19.3 9.65 19.05 8.55 18.55L4.4 19.9L5.55 16.15C4.7 14.95 4.2 13.55 4.2 12Z"
+        strokeWidth={ACTION_SW}
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function ActionRepostIcon({ color }: { color: string }) {
+  return (
+    <Svg width={ACTION_ICON_SIZE} height={ACTION_ICON_SIZE} viewBox="2 2 20 20" fill="none" stroke={color}>
+      <Path
+        d="M17.2 5.4L19.6 7.8L17.2 10.2M5.2 11.6V10.4C5.2 8.95 6.35 7.8 7.8 7.8H19.4"
+        strokeWidth={ACTION_SW}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M6.8 18.6L4.4 16.2L6.8 13.8M18.8 12.4V13.6C18.8 15.05 17.65 16.2 16.2 16.2H4.6"
+        strokeWidth={ACTION_SW}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function ActionShareIcon({ color }: { color: string }) {
+  return (
+    <Svg width={ACTION_ICON_SIZE} height={ACTION_ICON_SIZE} viewBox="2 2 20 20" fill="none" stroke={color}>
+      <Circle cx={17.4} cy={6.2} r={2.2} strokeWidth={ACTION_SW} />
+      <Circle cx={6.6} cy={12} r={2.2} strokeWidth={ACTION_SW} />
+      <Circle cx={17.4} cy={17.8} r={2.2} strokeWidth={ACTION_SW} />
+      <Line x1={8.5} y1={11} x2={15.5} y2={7.2} strokeWidth={1.45} strokeLinecap="round" />
+      <Line x1={8.5} y1={13} x2={15.5} y2={16.8} strokeWidth={1.45} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+function ActionSaveIcon({ color, filled }: { color: string; filled: boolean }) {
+  return (
+    <Svg width={ACTION_ICON_SIZE} height={ACTION_ICON_SIZE} viewBox="2 2 20 20" fill="none" stroke={color}>
+      <Path
+        d="M6.4 6.5C6.4 5.15 7.45 4.1 8.8 4.1H15.2C16.55 4.1 17.6 5.15 17.6 6.5V19.6L12.7 16.1C12.28 15.8 11.72 15.8 11.3 16.1L6.4 19.6V6.5Z"
+        strokeWidth={ACTION_SW}
+        strokeLinejoin="round"
+        fill={filled ? color : 'none'}
+      />
+    </Svg>
+  );
+}
 
 export type ActionBarProps = {
   likes: number;
@@ -62,14 +135,7 @@ export function ActionBar({
         active={liked}
         onPress={onLike}
         nextBurst={() => (liked ? 'like-off' : 'like-on')}
-        icon={
-          <Heart
-            size={icon.size}
-            strokeWidth={icon.stroke}
-            color={liked ? colors.destructive : idle}
-            fill={liked ? colors.destructive : 'none'}
-          />
-        }
+        icon={<ActionLikeIcon color={liked ? colors.destructive : idle} filled={liked} />}
       />
       <Action
         kind="reply"
@@ -77,7 +143,7 @@ export function ActionBar({
         tint={idle}
         onPress={onReply}
         nextBurst={() => 'reply-tap'}
-        icon={<MessageCircle size={icon.size} strokeWidth={icon.stroke} color={idle} />}
+        icon={<ActionReplyIcon color={idle} />}
       />
       <Action
         kind="repost"
@@ -85,14 +151,14 @@ export function ActionBar({
         tint={idle}
         onPress={onRepost}
         nextBurst={() => 'repost-tap'}
-        icon={<Repeat2 size={icon.size} strokeWidth={icon.stroke} color={idle} />}
+        icon={<ActionRepostIcon color={idle} />}
       />
       <Action
         kind="share"
         tint={idle}
         onPress={onShare}
         nextBurst={() => 'share-tap'}
-        icon={<Share2 size={icon.size} strokeWidth={icon.stroke} color={idle} />}
+        icon={<ActionShareIcon color={idle} />}
       />
       <Action
         kind="save"
@@ -100,14 +166,7 @@ export function ActionBar({
         active={saved}
         onPress={onSave}
         nextBurst={() => (saved ? 'save-off' : 'save-on')}
-        icon={
-          <Bookmark
-            size={icon.size}
-            strokeWidth={icon.stroke}
-            color={saved ? colors.primary : idle}
-            fill={saved ? colors.primary : 'none'}
-          />
-        }
+        icon={<ActionSaveIcon color={saved ? colors.primary : idle} filled={saved} />}
       />
     </View>
   );

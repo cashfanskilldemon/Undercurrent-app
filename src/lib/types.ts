@@ -91,12 +91,24 @@ export interface TrackItem {
   likes: number;
   comments: number;
   cover?: string | null;
+  audioPath?: string | null;
+  audioName?: string | null;
   blurb?: string | null;
+  lyrics?: string | null;
   tags: string[];
   spec?: Record<string, unknown> | null;
   createdAt?: string;
   releasedAt?: string;
   liked?: boolean;
+}
+
+export interface TrackComment {
+  id: number;
+  trackId: number;
+  user: UserBrief;
+  atSec?: number | null;
+  body: string;
+  createdAt?: string;
 }
 
 export interface PluginItem {
@@ -117,6 +129,8 @@ export interface PluginItem {
   tagline?: string | null;
   /** 封面图路径 /plugin-covers/xxx */
   cover?: string | null;
+  /** 多张预览图路径（首图与 cover 一致） */
+  covers?: string[];
   /** 插件包/安装包路径 /plugin-files/xxx */
   filePath?: string | null;
   /** 下载时展示的原始文件名 */
@@ -168,6 +182,30 @@ export interface NotificationPage {
   list: NotificationItem[];
   total: number;
   unreadCount: number;
+}
+
+/** 私信会话（与后端 ConversationVO 对应） */
+export interface ConversationItem {
+  id: number;
+  peer: UserBrief;
+  lastMessage?: string | null;
+  lastSenderId?: number | null;
+  lastMessageAt?: string | null;
+  unreadCount: number;
+}
+
+/** 私信消息（与后端 DirectMessageVO 对应） */
+export interface DirectMessageItem {
+  id: number;
+  conversationId: number;
+  senderId: number;
+  content: string;
+  msgType?: 'text' | 'image' | 'sticker' | 'track';
+  mediaUrl?: string | null;
+  trackId?: number | null;
+  track?: TrackBrief | null;
+  read: boolean;
+  createdAt: string;
 }
 
 /** 个人主页外部链接 */

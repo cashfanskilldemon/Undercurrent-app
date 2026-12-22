@@ -1,15 +1,4 @@
 import { usePathname, router } from 'expo-router';
-import {
-  Bell,
-  Disc3,
-  Home,
-  LogIn,
-  MessageSquare,
-  PenLine,
-  Puzzle,
-  Search,
-  UserRound,
-} from 'lucide-react-native';
 import { useState, type ComponentType } from 'react';
 import {
   Platform,
@@ -21,29 +10,43 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Logo } from '@/components/logo';
+import {
+  NavComposeIcon,
+  NavDiscoverIcon,
+  NavDiscussIcon,
+  NavHomeIcon,
+  NavLoginIcon,
+  NavMessagesIcon,
+  NavPluginsIcon,
+  NavProfileIcon,
+  NavTracksIcon,
+  type NavIconProps,
+} from '@/components/nav-icons';
 import { SideMenu } from '@/components/side-menu';
 import { colors, radius, space } from '@/constants/theme';
 import { useComposer } from '@/lib/composer';
+import { useAudioPlayer } from '@/lib/player';
 import { useSession } from '@/lib/session';
 import { SIDE_NAV_WIDTH, useBreakpoint } from '@/lib/use-breakpoint';
-import { useUnreadCount } from '@/lib/unread';
+import { useDmUnreadCount, useUnreadCount } from '@/lib/unread';
 
 const NAV = [
-  { href: '/home', label: '首页', Icon: Home },
-  { href: '/discover', label: '发现', Icon: Search },
-  { href: '/notifications', label: '通知', Icon: Bell },
-  { href: '/', label: '讨论', Icon: MessageSquare },
-  { href: '/tracks', label: '作品', Icon: Disc3 },
-  { href: '/plugins', label: '插件', Icon: Puzzle },
+  { href: '/home', label: '首页', Icon: NavHomeIcon },
+  { href: '/discover', label: '发现', Icon: NavDiscoverIcon },
+  { href: '/messages', label: '消息', Icon: NavMessagesIcon },
+  { href: '/', label: '讨论', Icon: NavDiscussIcon },
+  { href: '/tracks', label: '音乐', Icon: NavTracksIcon },
+  { href: '/plugins', label: '插件', Icon: NavPluginsIcon },
 ] as const;
 
-/** 帖子详情页算「讨论」的延伸，保持讨论高亮 */
+/** 帖子详情页算「讨论」的延伸；历史 /notifications 路由也归入「消息」高亮 */
 function isActive(pathname: string, href: string) {
   if (href === '/') return pathname === '/' || pathname.startsWith('/post');
+  if (href === '/messages') return pathname.startsWith('/messages') || pathname.startsWith('/notifications');
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-type IconType = ComponentType<{ size?: number; strokeWidth?: number; color?: string }>;
+type IconType = ComponentType<NavIconProps>;
 
 /**
  * 尺寸取自 Instagram 桌面端导航（2025 版）：
@@ -117,7 +120,7 @@ function NavRow({
         <View style={styles.iconSlot}>
           {/* 选中态只放大图标，不改颜色/线宽；过渡写在 global.css 的 nav-icon 上 */}
           <View testID="nav-icon" style={active ? styles.iconActive : undefined}>
-            <Icon size={ICON_SIZE} strokeWidth={isCompose ? 2.1 : 1.8} color={iconColor} />
+            <Icon size={ICON_SIZE} color={iconColor} active={active} />
           </View>
           {!isCompose && !!badge && badge > 0 && (
             <View style={styles.badge}>
@@ -141,24 +144,46 @@ export function SideNav() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { openComposer } = useComposer();
+  const { current: playingTrack } = useAudioPlayer();
   const { userId } = useSession();
   const unread = useUnreadCount();
+  const dmUnread = useDmUnreadCount();
   const { width, height, sideNavWidth } = useBreakpoint();
-  /** 品牌文字标伸到导航右侧空白里；仅在足够宽的桌面显示，避免压到中列 */
-  const showWordmark = width >= 1440;
+  const isMessages = pathname.startsWith('/messages') || pathname.startsWith('/notifications');
+  /** 品牌文字标伸到导航右侧空白里；消息页收起为纯图标窄栏（对齐 INS DM） */
+  const showWordmark = width >= 1440 && !isMessages;
   const compactH = height < 720;
+  const navPadTop = Math.max(insets.top, compactH ? 14 : 20);
 
   const loggedIn = userId != null;
   const meActive = pathname === '/me' || pathname.startsWith('/me/');
 
   return (
-    <View style={[styles.nav, { width: sideNavWidth, paddingTop: Math.max(insets.top, compactH ? 14 : 20) }]}>
+    <View
+      style={[
+        styles.nav,
+        isMessages && styles.navRailBorder,
+        {
+          width: sideNavWidth,
+          paddingTop: navPadTop,
+          paddingBottom: playingTrack ? 86 : 20,
+        },
+      ]}>
       <Pressable
         onPress={() => router.push('/')}
-        style={[styles.logoBtn, { width: sideNavWidth, marginBottom: compactH ? space.sm : space.lg }]}
+        style={[
+          styles.logoBtn,
+          { width: sideNavWidth, marginBottom: isMessages ? 44 : compactH ? space.sm : space.lg },
+        ]}
         accessibilityLabel="UNDERCURRENT 首页">
         {/* 横向锁定：波浪标居中于左栏，英文标挂在右侧空白里 */}
-        <View style={[styles.brandRow, { paddingLeft: Math.round((sideNavWidth - 34) / 2) }]} pointerEvents="none">
+        <View
+          style={[
+            styles.brandRow,
+            !showWordmark && { width: sideNavWidth },
+            { paddingLeft: Math.round((sideNavWidth - 34) / 2) },
+          ]}
+          pointerEvents="none">
           <Logo size={34} />
           {showWordmark ? (
             <Text testID="brand-wordmark" style={[styles.brandText, Platform.OS === 'web' && styles.brandTextWeb]} numberOfLines={1}>
@@ -168,10 +193,10 @@ export function SideNav() {
         </View>
       </Pressable>
 
-      {/* LOGO 旁的菜单：外观 / 声音 / 设置 / 报告问题 / 退出 */}
+      {/* LOGO 旁的菜单：消息页收进 80px 窄栏内（logo 正下方），不溢出压到会话列表 */}
       <SideMenu
-        left={showWordmark ? sideNavWidth + 134 : sideNavWidth - 14}
-        top={Math.max(insets.top, compactH ? 14 : 20) + 5}
+        left={isMessages ? Math.round((sideNavWidth - 34) / 2) : showWordmark ? sideNavWidth + 134 : sideNavWidth - 14}
+        top={isMessages ? navPadTop + 50 : navPadTop + 5}
       />
 
       <View style={styles.menuArea}>
@@ -182,7 +207,7 @@ export function SideNav() {
               label={label}
               Icon={Icon}
               active={isActive(pathname, href)}
-              badge={loggedIn && href === '/notifications' ? unread : undefined}
+              badge={loggedIn && href === '/messages' ? unread + dmUnread : undefined}
               onPress={() => router.push(href)}
             />
           ))}
@@ -191,7 +216,7 @@ export function SideNav() {
 
       <NavRow
         label="新建"
-        Icon={PenLine}
+        Icon={NavComposeIcon}
         variant="compose"
         active={false}
         onPress={() => openComposer('post')}
@@ -200,14 +225,14 @@ export function SideNav() {
       {loggedIn ? (
         <NavRow
           label="我的"
-          Icon={UserRound}
+          Icon={NavProfileIcon}
           active={meActive}
           onPress={() => router.push('/me')}
         />
       ) : (
         <NavRow
           label="登录"
-          Icon={LogIn}
+          Icon={NavLoginIcon}
           active={pathname === '/login'}
           onPress={() => router.push('/login')}
         />
@@ -226,6 +251,10 @@ const styles = StyleSheet.create({
     /** 下拉菜单要浮在内容之上：nav 需定位，否则 zIndex 不生效 */
     position: 'relative',
     zIndex: 30,
+  },
+  navRailBorder: {
+    borderRightWidth: 1,
+    borderRightColor: colors.border,
   },
   /** 品牌区：波浪标居中在 80px 栏里，英文标横向挂在它右侧（横排容器宽于栏，避免被 80px 截断） */
   logoBtn: {

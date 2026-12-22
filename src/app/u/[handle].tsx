@@ -298,7 +298,7 @@ export default function UserProfileScreen() {
                   </Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => Alert.alert('消息', '私信功能还没接，先占个位')}
+                  onPress={() => router.push(`/messages?to=${encodeURIComponent(user?.handle ?? handle)}` as any)}
                   style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
                   <Send size={15} color={colors.foreground} strokeWidth={1.9} />
                   <Text style={styles.actionText}>发消息</Text>

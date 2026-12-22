@@ -282,7 +282,7 @@ const formatDate = (iso?: string | null) => {
 
 /**
  * 插件详情分栏弹窗（参照 INS 详情分栏 + Plugin Vault 右侧资源信息栏）：
- * - 左侧：大图视觉预览（深色展台 + 16:10 主面板 / 声学细节双页切换）
+ * - 左侧：满幅插件主面板封面展示
  * - 右侧：作者顶栏 + 可滚动插件介绍与资源信息表 + 右下固定「下载」主按钮
  */
 export function PluginDetailModal({
@@ -296,14 +296,38 @@ export function PluginDetailModal({
   onPrev?: () => void;
   onNext?: () => void;
 }) {
-  const { width } = useBreakpoint();
+  const { width, height } = useBreakpoint();
   const isSplit = Platform.OS === 'web' ? width >= 780 : false;
-  const [slide, setSlide] = useState(0);
+  const [imgIdx, setImgIdx] = useState(0);
+  const [imgMeta, setImgMeta] = useState<{ uri: string; ratio: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
+  const gallery = plugin?.covers?.length ? plugin.covers : plugin?.cover ? [plugin.cover] : [];
+  const safeIdx = Math.min(imgIdx, Math.max(0, gallery.length - 1));
+  const activeCover = gallery[safeIdx] ?? null;
+  const coverUri = activeCover
+    ? activeCover.startsWith('http')
+      ? activeCover
+      : `${API_BASE}${activeCover}`
+    : null;
+  const rawRatio = coverUri && imgMeta?.uri === coverUri ? imgMeta.ratio : 16 / 10;
+  const aspect = Math.min(3.2, Math.max(0.45, rawRatio));
+
+  // 随图片真实比例计算弹窗宽高（右栏固定 390px，左栏在可视边界内贴合图片比例）
+  const RIGHT_W = 390;
+  const maxModalW = Math.min(width - 144, 1280);
+  const maxModalH = Math.min(Math.round(height * 0.88), 760);
+  const minSplitH = Math.min(480, maxModalH);
+  const maxLeftW = Math.max(320, maxModalW - RIGHT_W);
+  const fitByHeight = maxLeftW / maxModalH > aspect;
+  const leftW = fitByHeight ? Math.round(maxModalH * aspect) : maxLeftW;
+  const leftH = fitByHeight ? maxModalH : Math.round(maxLeftW / aspect);
+  const modalH = Math.max(minSplitH, leftH);
+  const modalW = leftW + RIGHT_W;
+
   useEffect(() => {
-    setSlide(0);
+    setImgIdx(0);
     setCopied(false);
     setDownloaded(false);
   }, [plugin?.id]);
@@ -331,13 +355,16 @@ export function PluginDetailModal({
 
   const triggerDownload = () => {
     if (plugin?.filePath) {
-      const url = plugin.filePath.startsWith('http')
-        ? plugin.filePath
-        : `${API_BASE}${plugin.filePath}`;
-      // 后端静态目录直接下载，download 属性用原始文件名
+      const isExternal = plugin.filePath.startsWith('http');
+      const url = isExternal ? plugin.filePath : `${API_BASE}${plugin.filePath}`;
       const a = document.createElement('a');
       a.href = url;
-      a.download = plugin.fileName || plugin.name;
+      if (isExternal) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      } else {
+        a.download = plugin.fileName || plugin.name;
+      }
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -373,11 +400,11 @@ export function PluginDetailModal({
           <X size={20} strokeWidth={2.2} color="#ffffff" />
         </Pressable>
 
-        {/* 左右切插件箭头（可选） */}
+        {/* 左右切插件箭头（可选，始终停在弹窗外侧留白区） */}
         {isSplit && onPrev ? (
           <Pressable
             testID="uc-plugin-modal-prev"
-            style={[styles.modalSideArrow, width >= 1260 ? styles.modalSideLeftWide : styles.modalSideLeft]}
+            style={[styles.modalSideArrow, styles.modalSideLeft]}
             onPress={(e) => {
               e.stopPropagation();
               onPrev();
@@ -389,7 +416,7 @@ export function PluginDetailModal({
         {isSplit && onNext ? (
           <Pressable
             testID="uc-plugin-modal-next"
-            style={[styles.modalSideArrow, width >= 1260 ? styles.modalSideRightWide : styles.modalSideRight]}
+            style={[styles.modalSideArrow, styles.modalSideRight]}
             onPress={(e) => {
               e.stopPropagation();
               onNext();
@@ -401,67 +428,68 @@ export function PluginDetailModal({
 
         <Pressable
           testID="uc-plugin-modal"
-          style={[styles.modalCard, isSplit ? styles.modalSplit : styles.modalStack]}
+          style={[
+            styles.modalCard,
+            isSplit ? [styles.modalSplit, { width: modalW, height: modalH }] : styles.modalStack,
+          ]}
           onPress={(e) => e.stopPropagation()}>
-          {/* 左侧：插件图片/面板展示区 */}
+          {/* 左侧：插件封面窗口随图片真实比例自适应 */}
           <View
             testID="uc-plugin-modal-media"
-            style={[styles.modalLeft, isSplit ? styles.modalLeftSplit : styles.modalLeftStack]}>
-            <View style={styles.modalArtworkBox}>
-              {slide === 0 ? (
-                <PluginCover plugin={plugin} />
-              ) : (
-                <View style={styles.slideSpecCard}>
-                  <Text style={styles.slideSpecTitle}>{plugin.name} · 核心参数</Text>
-                  <Text style={styles.slideSpecSub}>
-                    {plugin.category || '插件'} · {plugin.formats?.join(' / ') || 'DSP'}
-                  </Text>
-                  <View style={styles.slideKnobGrid}>
-                    {Array.from({ length: Math.min(Math.max(plugin.knobs || 4, 2), 6) }).map((_, idx) => (
-                      <View key={idx} style={styles.slideKnobItem}>
-                        <View
-                          style={[
-                            styles.slideKnobDial,
-                            { borderColor: hueColor(plugin.hue, 45, 56) },
-                          ]}>
-                          <View
-                            style={[
-                              styles.slideKnobNeedle,
-                              { backgroundColor: hueColor(plugin.hue, 50, 62) },
-                            ]}
-                          />
-                        </View>
-                        <Text style={styles.slideKnobLabel}>CTRL {idx + 1}</Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              )}
-            </View>
-
-            {/* 左侧图切换箭头与指示点 */}
-            <Pressable
-              style={[styles.slideArrow, styles.slideArrowLeft]}
-              onPress={() => setSlide((s) => (s === 0 ? 1 : 0))}
-              accessibilityLabel="上一张预览">
-              <ChevronLeft size={16} strokeWidth={2.2} color="#ffffff" />
-            </Pressable>
-            <Pressable
-              style={[styles.slideArrow, styles.slideArrowRight]}
-              onPress={() => setSlide((s) => (s === 0 ? 1 : 0))}
-              accessibilityLabel="下一张预览">
-              <ChevronRight size={16} strokeWidth={2.2} color="#ffffff" />
-            </Pressable>
-
-            <View style={styles.slideDots}>
-              {[0, 1].map((i) => (
-                <Pressable
-                  key={i}
-                  onPress={() => setSlide(i)}
-                  style={[styles.slideDot, slide === i && styles.slideDotActive]}
+            style={[
+              styles.modalLeft,
+              isSplit ? { width: leftW, height: modalH } : [styles.modalLeftStack, { aspectRatio: aspect }],
+            ]}>
+            {coverUri ? (
+              <Image
+                source={{ uri: coverUri }}
+                style={styles.fullBleedCover}
+                resizeMode="contain"
+                onLoad={(e: any) => {
+                  const w = e?.nativeEvent?.source?.width || e?.nativeEvent?.target?.naturalWidth;
+                  const h = e?.nativeEvent?.source?.height || e?.nativeEvent?.target?.naturalHeight;
+                  if (w > 0 && h > 0) setImgMeta({ uri: coverUri, ratio: w / h });
+                }}
+              />
+            ) : (
+              <View style={styles.fullBleedSvg}>
+                <PluginCover
+                  plugin={plugin}
+                  rounded={false}
+                  hideOverlays
+                  height={isSplit ? modalH : undefined}
                 />
-              ))}
-            </View>
+              </View>
+            )}
+
+            {/* 多图时才显示切换箭头与指示点 */}
+            {gallery.length > 1 ? (
+              <>
+                <Pressable
+                  testID="uc-plugin-modal-img-prev"
+                  style={[styles.imgArrow, styles.imgArrowLeft]}
+                  onPress={() => setImgIdx((i) => (i - 1 + gallery.length) % gallery.length)}
+                  accessibilityLabel="上一张图片">
+                  <ChevronLeft size={16} strokeWidth={2.2} color="#ffffff" />
+                </Pressable>
+                <Pressable
+                  testID="uc-plugin-modal-img-next"
+                  style={[styles.imgArrow, styles.imgArrowRight]}
+                  onPress={() => setImgIdx((i) => (i + 1) % gallery.length)}
+                  accessibilityLabel="下一张图片">
+                  <ChevronRight size={16} strokeWidth={2.2} color="#ffffff" />
+                </Pressable>
+                <View style={styles.imgDots}>
+                  {gallery.map((u, i) => (
+                    <Pressable
+                      key={`${u}-${i}`}
+                      onPress={() => setImgIdx(i)}
+                      style={[styles.imgDot, safeIdx === i && styles.imgDotActive]}
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
           </View>
 
           {/* 右侧：插件信息 + 右下下载操作栏 */}
@@ -742,26 +770,25 @@ const styles = StyleSheet.create({
   },
   modalSideLeft: { left: 16 },
   modalSideRight: { right: 16 },
-  modalSideLeftWide: { left: 96 },
-  modalSideRightWide: { right: 96 },
 
   modalCard: {
-    width: '100%',
-    maxWidth: 1060,
-    maxHeight: '90%',
     borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.borderStrong,
     backgroundColor: colors.card,
     overflow: 'hidden',
+    ...(Platform.OS === 'web'
+      ? ({ transition: 'width 180ms ease, height 180ms ease' } as any)
+      : null),
   },
   modalSplit: {
     flexDirection: 'row',
-    height: 676,
   },
   modalStack: {
     flexDirection: 'column',
+    width: '100%',
     maxWidth: 520,
+    maxHeight: '90%',
   },
 
   modalLeft: {
@@ -769,84 +796,53 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
-  },
-  modalLeftSplit: {
-    flex: 1,
-    height: '100%',
-    padding: 28,
+    overflow: 'hidden',
   },
   modalLeftStack: {
     width: '100%',
-    padding: 16,
   },
-  modalArtworkBox: {
+  fullBleedCover: {
     width: '100%',
-    maxWidth: 620,
+    height: '100%',
   },
-  slideArrow: {
+  fullBleedSvg: {
+    width: '100%',
+    height: '100%',
+  },
+  imgArrow: {
     position: 'absolute',
     top: '50%',
     marginTop: -15,
     width: 30,
     height: 30,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: 'rgba(18, 18, 20, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 3,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  slideArrowLeft: { left: 12 },
-  slideArrowRight: { right: 12 },
-  slideDots: {
+  imgArrowLeft: { left: 12 },
+  imgArrowRight: { right: 12 },
+  imgDots: {
     position: 'absolute',
-    bottom: 14,
+    bottom: 12,
     flexDirection: 'row',
     gap: 6,
+    zIndex: 3,
   },
-  slideDot: {
+  imgDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.32)',
+    backgroundColor: 'rgba(255, 255, 255, 0.36)',
   },
-  slideDotActive: {
+  imgDotActive: {
     backgroundColor: '#ffffff',
     width: 14,
   },
-
-  slideSpecCard: {
-    width: '100%',
-    aspectRatio: 16 / 10,
-    borderRadius: radius.md,
-    backgroundColor: '#0f0f12',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    padding: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 12,
-  },
-  slideSpecTitle: { fontSize: 16, fontWeight: '700', color: '#ffffff' },
-  slideSpecSub: { fontSize: 12.5, color: '#9ca3af' },
-  slideKnobGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 18,
-    marginTop: 8,
-  },
-  slideKnobItem: { alignItems: 'center', gap: 6 },
-  slideKnobDial: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 2,
-    backgroundColor: '#18181b',
-    alignItems: 'center',
-    paddingTop: 6,
-  },
-  slideKnobNeedle: { width: 2.5, height: 14, borderRadius: 2 },
-  slideKnobLabel: { fontSize: 10, fontWeight: '600', color: '#9ca3af', letterSpacing: 0.6 },
 
   modalRight: {
     backgroundColor: colors.card,

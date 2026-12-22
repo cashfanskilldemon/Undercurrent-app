@@ -1,7 +1,15 @@
 import { Tabs } from 'expo-router';
-import { Bell, Disc3, Home, MessageSquare, Puzzle, Search, UserRound } from 'lucide-react-native';
 import { StyleSheet } from 'react-native';
 
+import {
+  NavDiscoverIcon,
+  NavDiscussIcon,
+  NavHomeIcon,
+  NavMessagesIcon,
+  NavPluginsIcon,
+  NavProfileIcon,
+  NavTracksIcon,
+} from '@/components/nav-icons';
 import { colors } from '@/constants/theme';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
@@ -31,63 +39,50 @@ export default function TabsLayout() {
         name="home"
         options={{
           title: '首页',
-          tabBarIcon: ({ color, focused }) => (
-            <Home size={21} strokeWidth={focused ? 2.1 : 1.7} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) => <NavHomeIcon size={22} color={color} active={focused} />,
         }}
       />
       <Tabs.Screen
         name="discover"
         options={{
           title: '发现',
-          tabBarIcon: ({ color, focused }) => (
-            <Search size={21} strokeWidth={focused ? 2.1 : 1.7} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) => <NavDiscoverIcon size={22} color={color} active={focused} />,
         }}
       />
       <Tabs.Screen
-        name="notifications"
+        name="messages"
         options={{
-          title: '通知',
-          tabBarIcon: ({ color, focused }) => (
-            <Bell size={21} strokeWidth={focused ? 2.1 : 1.7} color={color} />
-          ),
+          title: '消息',
+          tabBarIcon: ({ color, focused }) => <NavMessagesIcon size={21} color={color} active={focused} />,
         }}
       />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
       <Tabs.Screen
         name="index"
         options={{
           title: '讨论',
-          tabBarIcon: ({ color, focused }) => (
-            <MessageSquare size={21} strokeWidth={focused ? 2.1 : 1.7} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) => <NavDiscussIcon size={22} color={color} active={focused} />,
         }}
       />
       <Tabs.Screen
         name="tracks"
         options={{
-          title: '作品',
-          tabBarIcon: ({ color, focused }) => (
-            <Disc3 size={21} strokeWidth={focused ? 2.1 : 1.7} color={color} />
-          ),
+          title: '音乐',
+          tabBarIcon: ({ color, focused }) => <NavTracksIcon size={22} color={color} active={focused} />,
         }}
       />
       <Tabs.Screen
         name="plugins"
         options={{
           title: '插件',
-          tabBarIcon: ({ color, focused }) => (
-            <Puzzle size={21} strokeWidth={focused ? 2.1 : 1.7} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) => <NavPluginsIcon size={22} color={color} active={focused} />,
         }}
       />
       <Tabs.Screen
         name="me"
         options={{
           title: '我的',
-          tabBarIcon: ({ color, focused }) => (
-            <UserRound size={21} strokeWidth={focused ? 2.1 : 1.7} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) => <NavProfileIcon size={22} color={color} active={focused} />,
         }}
       />
     </Tabs>

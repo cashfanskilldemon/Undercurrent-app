@@ -1,6 +1,6 @@
 import { createElement, useState } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Heart, MessageCircle, Play } from 'lucide-react-native';
+import { Copy, Heart, MessageCircle, Play } from 'lucide-react-native';
 
 import { colors, hueColor } from '@/constants/theme';
 import { API_BASE } from '@/lib/api';
@@ -22,22 +22,28 @@ export function mediaUri(file?: string | null): string | null {
 export function PostGridTile({
   post,
   index = 0,
+  aspectRatio = 1,
+  minimal = false,
   onPress,
 }: {
   post: PostItem;
   index?: number;
+  aspectRatio?: number;
+  /** 纯净展示：不渲染右上角视频/多图角标与悬停赞评遮罩 */
+  minimal?: boolean;
   onPress: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   const image = mediaUri(post.images?.[0] ?? post.image ?? post.attachment?.track?.cover);
   const video = mediaUri(post.videos?.[0]);
   const showVideo = Boolean(video) && !image;
+  const isCarousel = !minimal && !showVideo && (post.images?.length ?? 0) > 1;
 
   return (
     <Pressable
       testID="profile-tile"
       onPress={onPress}
-      style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.tile, { aspectRatio }, pressed && styles.pressed]}>
       {showVideo ? (
         Platform.OS === 'web' ? (
           <View style={[StyleSheet.absoluteFill, styles.videoBox]}>
@@ -48,9 +54,11 @@ export function PostGridTile({
               preload: 'auto',
               style: { width: '100%', height: '100%', objectFit: 'cover' } as any,
             })}
-            <View style={styles.badge}>
-              <Play size={13} color="#fff" strokeWidth={0} fill="#fff" />
-            </View>
+            {!minimal ? (
+              <View style={styles.badge}>
+                <Play size={13} color="#fff" strokeWidth={0} fill="#fff" />
+              </View>
+            ) : null}
           </View>
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.videoBox, styles.center]}>
@@ -58,12 +66,19 @@ export function PostGridTile({
           </View>
         )
       ) : image && !failed ? (
-        <Image
-          source={{ uri: image }}
-          style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          onError={() => setFailed(true)}
-        />
+        <>
+          <Image
+            source={{ uri: image }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            onError={() => setFailed(true)}
+          />
+          {isCarousel ? (
+            <View style={styles.badge}>
+              <Copy size={12} color="#fff" strokeWidth={2.2} />
+            </View>
+          ) : null}
+        </>
       ) : (
         <View
           style={[
@@ -74,7 +89,7 @@ export function PostGridTile({
           <Text style={styles.text} numberOfLines={4}>{post.body}</Text>
         </View>
       )}
-      {Platform.OS === 'web' ? (
+      {Platform.OS === 'web' && !minimal ? (
         <View testID="profile-tile-overlay" style={styles.overlay}>
           <View style={styles.stat}>
             <Heart size={15} color="#fff" strokeWidth={2} fill="#fff" />
@@ -98,7 +113,7 @@ const styles = StyleSheet.create({
   videoBox: { backgroundColor: '#000', overflow: 'hidden' },
   badge: {
     position: 'absolute', right: 8, top: 8, width: 22, height: 22, borderRadius: 11,
-    backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center',
   },
   textBox: { paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   text: { fontSize: 13, lineHeight: 19, color: 'rgba(255,255,255,0.92)', textAlign: 'center' },
