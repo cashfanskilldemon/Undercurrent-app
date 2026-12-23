@@ -12,6 +12,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius } from '@/constants/theme';
 import { signOut } from '@/lib/auth';
 import { useComposer } from '@/lib/composer';
+import { useAudioPlayer } from '@/lib/player';
 import { useSession } from '@/lib/session';
 import {
   applyTheme,
@@ -21,35 +22,15 @@ import {
   type ColorScheme,
   type ThemeChoice,
 } from '@/lib/theme-mode';
+import { setDmUnreadCount, setUnreadCount } from '@/lib/unread';
 
-type Detail = 'appearance' | 'sound' | null;
+type Detail = 'appearance' | null;
 type SegmentIcon = 'sun' | 'moon' | 'auto';
-
-const SOUND_DYNAMIC_KEY = 'undercurrent.sound.dynamic';
-const SOUND_MESSAGE_KEY = 'undercurrent.sound.message';
 /** 主菜单保持原宽，只有子页往右延伸；两页宽度不同，滑动距离按主菜单宽度算 */
 const ROOT_WIDTH = 248;
 const DETAIL_WIDTH = 320;
 /** 退出动画时长，需与 global.css 的 side-menu-close 保持一致 */
 const CLOSE_MS = 180;
-
-function readStored(key: string): string | null {
-  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return null;
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function saveStored(key: string, value: string) {
-  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // 隐私模式忽略
-  }
-}
 
 /**
  * LOGO 旁的菜单按钮：Threads 式横向滑动切换主菜单 / 子菜单。
@@ -62,12 +43,10 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
   const triggerRef = useRef<any>(null);
   const menuRef = useRef<any>(null);
   const [detail, setDetail] = useState<Detail>(null);
-  const [rootH, setRootH] = useState(236);
+  const [rootH, setRootH] = useState(190);
   const [detailH, setDetailH] = useState(130);
 
   const [theme, setTheme] = useState<ThemeChoice>(() => readThemeChoice());
-  const [soundDynamic, setSoundDynamic] = useState(() => readStored(SOUND_DYNAMIC_KEY) !== 'off');
-  const [soundMessage, setSoundMessage] = useState(() => readStored(SOUND_MESSAGE_KEY) !== 'off');
   /** 跟随系统主题：监听浏览器深浅色变化，选「自动」时据此决定实际模式 */
   const [deviceScheme, setDeviceScheme] = useState<ColorScheme>(() => systemScheme());
   useEffect(() => {
@@ -85,6 +64,7 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
   }, []);
   const { setUserId } = useSession();
   const { openComposer } = useComposer();
+  const { close: closePlayer } = useAudioPlayer();
 
   /** 收起：先播退出动画，结束后再卸载；重复调用不叠加定时器 */
   const close = useCallback(() => {
@@ -144,23 +124,15 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
     saveTheme(value); // 真正换肤：写 localStorage + <html data-theme>
     back();
   };
-  const toggleSound = (key: 'dynamic' | 'message') => {
-    if (key === 'dynamic') {
-      const next = !soundDynamic;
-      setSoundDynamic(next);
-      saveStored(SOUND_DYNAMIC_KEY, next ? 'on' : 'off');
-    } else {
-      const next = !soundMessage;
-      setSoundMessage(next);
-      saveStored(SOUND_MESSAGE_KEY, next ? 'on' : 'off');
-    }
-  };
 
   const logout = () => {
     signOut();
+    setUnreadCount(0);
+    setDmUnreadCount(0);
+    closePlayer();
     setUserId(null);
     close();
-    router.replace('/home');
+    router.replace('/login');
   };
 
   return (
@@ -212,8 +184,7 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
                 style={[styles.page, styles.pageRoot]}
                 onLayout={(e) => setRootH(e.nativeEvent.layout.height)}>
                 <Row label="外观" chevron onPress={() => setDetail('appearance')} />
-                <Row label="声音" chevron onPress={() => setDetail('sound')} />
-                <Row label="设置" onPress={() => { close(); router.push('/me'); }} />
+                <Row label="设置" onPress={() => { close(); router.push('/settings'); }} />
                 <Separator />
                 <Row
                   label="报告问题"
@@ -225,7 +196,7 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
                 <Row label="退出" danger onPress={logout} />
               </View>
 
-              {/* 第二页：子菜单（外观 / 声音，往右延伸） */}
+              {/* 第二页：外观子菜单（往右延伸） */}
               <View
                 style={[styles.page, styles.pageDetail]}
                 onLayout={(e) => setDetailH(e.nativeEvent.layout.height)}>
@@ -233,31 +204,19 @@ export function SideMenu({ left, top }: { left: number; top: number }) {
                   <Pressable onPress={back} hitSlop={8} style={styles.backBtn}>
                     <ChevronLeft size={20} strokeWidth={2} color={colors.foreground} />
                   </Pressable>
-                  <Text style={styles.detailTitle}>
-                    {detail === 'sound' ? '声音' : '外观'}
-                  </Text>
+                  <Text style={styles.detailTitle}>外观</Text>
                 </View>
-                {detail === 'sound' ? (
-                  <>
-                    <Text style={styles.detailHint}>收到新通知时，在设备上播放提示音。</Text>
-                    <SwitchRow label="动态" on={soundDynamic} onToggle={() => toggleSound('dynamic')} />
-                    <SwitchRow label="消息" on={soundMessage} onToggle={() => toggleSound('message')} />
-                  </>
-                ) : (
-                  <>
-                    <Separator />
-                    <View style={styles.segment}>
-                      <Segment icon="sun" selected={theme === 'light'} onPress={() => chooseTheme('light')} />
-                      <Segment icon="moon" selected={theme === 'dark'} onPress={() => chooseTheme('dark')} />
-                      <Segment icon="auto" selected={theme === 'auto'} onPress={() => chooseTheme('auto')} />
-                    </View>
-                    {theme === 'auto' ? (
-                      <Text style={styles.autoHint}>
-                        当前设备为{deviceScheme === 'dark' ? '深色' : '浅色'}模式
-                      </Text>
-                    ) : null}
-                  </>
-                )}
+                <Separator />
+                <View style={styles.segment}>
+                  <Segment icon="sun" selected={theme === 'light'} onPress={() => chooseTheme('light')} />
+                  <Segment icon="moon" selected={theme === 'dark'} onPress={() => chooseTheme('dark')} />
+                  <Segment icon="auto" selected={theme === 'auto'} onPress={() => chooseTheme('auto')} />
+                </View>
+                {theme === 'auto' ? (
+                  <Text style={styles.autoHint}>
+                    当前设备为{deviceScheme === 'dark' ? '深色' : '浅色'}模式
+                  </Text>
+                ) : null}
               </View>
             </View>
           </View>
@@ -347,6 +306,7 @@ function Separator() {
 const styles = StyleSheet.create({
   trigger: {
     position: 'absolute',
+    zIndex: 45,
     width: 34,
     height: 34,
     borderRadius: 17,

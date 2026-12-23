@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   rowMain: { flex: 1 },
   rowBody: { fontSize: 14, color: colors.foreground, lineHeight: 20 },
   rowTime: { fontSize: 12, color: colors.mutedForeground, marginTop: 4 },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.destructive },
   guest: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: 8 },
   guestTitle: { fontSize: 16, fontWeight: '600', color: colors.foreground },
   guestHint: { fontSize: 13, color: colors.mutedForeground, textAlign: 'center' },

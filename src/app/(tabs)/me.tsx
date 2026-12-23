@@ -552,9 +552,9 @@ export default function MeScreen() {
   const [creatingStory, setCreatingStory] = useState(false);
 
   const profile = useResource<UserProfile>(userId == null ? null : `/api/users/${userId}`, { refreshOnBump: true });
-  // 后端暂无按作者过滤的参数，数据量小，拉全量在前端筛
-  const posts = useResource<Paged<PostItem>>('/api/posts?size=100', { refreshOnBump: true });
-  const tracks = useResource<Paged<TrackItem>>('/api/tracks?size=100', { refreshOnBump: true });
+  const posts = useResource<Paged<PostItem>>(userId == null ? null : `/api/posts?author=${userId}&size=50`, { refreshOnBump: true });
+  const savedRes = useResource<PostItem[]>(userId == null ? null : '/api/posts/candidates?tab=saved&limit=100', { refreshOnBump: true });
+  const tracks = useResource<Paged<TrackItem>>(userId == null ? null : `/api/tracks?artistId=${userId}&size=50`, { refreshOnBump: true });
   const stories = useResource<StoryItem[]>(userId == null ? null : `/api/stories?userId=${userId}`, { refreshOnBump: true });
 
   const mounted = useRef(false);
@@ -566,9 +566,10 @@ export default function MeScreen() {
       }
       profile.reload(true);
       posts.reload(true);
+      savedRes.reload(true);
       tracks.reload(true);
       stories.reload(true);
-    }, [profile.reload, posts.reload, tracks.reload, stories.reload]),
+    }, [profile.reload, posts.reload, savedRes.reload, tracks.reload, stories.reload]),
   );
 
   if (userId == null) {
@@ -593,10 +594,9 @@ export default function MeScreen() {
   }
 
   const me = profile.data;
-  const allPosts = posts.data?.list ?? [];
-  const myPosts = allPosts.filter((t) => t.author.id === userId);
-  const savedPosts = allPosts.filter((t) => t.saved);
-  const myTracks = (tracks.data?.list ?? []).filter((t) => t.artist.id === userId);
+  const myPosts = posts.data?.list ?? [];
+  const savedPosts = savedRes.data ?? [];
+  const myTracks = tracks.data?.list ?? [];
 
   let tiles: Tile[] = [];
   if (tab === 'tracks') {
@@ -608,7 +608,7 @@ export default function MeScreen() {
       glyph: t.title || '作',
       likes: t.likes,
       comments: t.comments,
-      onPress: () => router.push('/tracks'),
+      onPress: () => router.push(`/track/${t.id}`),
     }));
   } else {
     const source = tab === 'saved' ? savedPosts : myPosts;
@@ -656,10 +656,15 @@ export default function MeScreen() {
     ? Array.from(groupMap.entries()).map(([title, items]) => ({ title, items }))
     : [{ title: '日常', items: [] as StoryItem[] }];
 
-  const share = () =>
+  const share = () => {
+    const url =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? `${window.location.origin}/u/${me?.handle ?? ''}`
+        : `https://undercurrent.local/u/${me?.handle ?? ''}`;
     Share.share({
-      message: `${me?.name ?? '我'} 的主页 · @${me?.handle ?? ''} — UNDERCURRENT ${API_BASE}`,
+      message: `${me?.name ?? '我'} 的主页 · @${me?.handle ?? ''} — ${url}`,
     }).catch(() => {});
+  };
 
   const tabItems: { key: ProfileTab; label: string; Icon: typeof LayoutGrid }[] = [
     { key: 'posts', label: '帖子', Icon: LayoutGrid },
@@ -682,9 +687,9 @@ export default function MeScreen() {
         ListHeaderComponent={
           <View>
             <View style={[styles.profile, { paddingTop: wide ? 40 : insets.top + 16 }]}>
-              <View style={styles.identity}>
-                <Avatar name={me?.name ?? '我'} hue={me?.hue ?? 122} avatar={me?.avatar} size={160} />
-                <View style={styles.identityMain}>
+              <View style={[styles.identity, !wide && styles.identityCompact]}>
+                <Avatar name={me?.name ?? '我'} hue={me?.hue ?? 122} avatar={me?.avatar} size={wide ? 160 : 96} />
+                <View style={[styles.identityMain, !wide && styles.identityMainCompact]}>
                   <View style={styles.nameRow}>
                     <Text style={styles.name} numberOfLines={1}>
                       {me?.name ?? `用户 #${userId}`}
@@ -866,8 +871,10 @@ const styles = StyleSheet.create({
   },
   title: { ...type.title, color: colors.foreground, fontSize: 16, fontWeight: '700' },
   profile: { paddingHorizontal: space.lg, paddingTop: 28, alignItems: 'center' },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 40, justifyContent: 'center' },
-  identityMain: { width: 360, gap: 4 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 40, justifyContent: 'center', width: '100%', maxWidth: 660 },
+  identityCompact: { gap: 18 },
+  identityMain: { flex: 1, minWidth: 0, maxWidth: 360, gap: 4 },
+  identityMainCompact: { maxWidth: '100%' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { fontSize: 26, lineHeight: 32, fontWeight: '700', color: colors.strong },
   handle: { fontSize: 15, color: colors.mutedForeground },

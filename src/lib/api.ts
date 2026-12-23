@@ -121,6 +121,9 @@ export const api = {
   put: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'PUT', body: body === undefined ? undefined : JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
-  /** 上传文件：走统一 request，自动带 token，FormData 不设 Content-Type */
-  upload: <T>(path: string, form: FormData) => request<T>(path, { method: 'POST', body: form }),
+  deleteWithBody: <T>(path: string, body?: unknown) =>
+    request<T>(path, { method: 'DELETE', body: body === undefined ? undefined : JSON.stringify(body) }),
+  /** 上传文件：走统一 request，自动带 token，FormData 不设 Content-Type，支持 AbortSignal */
+  upload: <T>(path: string, form: FormData, signal?: AbortSignal) =>
+    request<T>(path, { method: 'POST', body: form, signal }),
 };

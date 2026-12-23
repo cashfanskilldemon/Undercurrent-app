@@ -23,14 +23,14 @@ const HERO_WAVE_PLAYED = heroTok('wave-played', '#ffffff');
 const HERO_COVER_BORDER = heroTok('cover-border', 'rgba(255,255,255,0.16)');
 const HERO_COVER_SHADOW = heroTok('cover-shadow', '0 12px 28px rgba(0,0,0,0.42)');
 
-const MiniBars = memo(function MiniBars({ peaks, filled, width }: { peaks: number[]; filled: boolean; width: number }) {
+const MiniBars = memo(function MiniBars({ peaks, filled, width }: { peaks: number[]; filled: boolean; width?: number }) {
   const color = filled ? HERO_WAVE_PLAYED : HERO_WAVE_UNPLAYED;
   if (web) {
     return createElement(
       'div',
       {
         style: {
-          width: `${width}px`,
+          width: width != null ? `${width}px` : '100%',
           height: '100%',
           display: 'flex',
           flexDirection: 'row',
@@ -55,7 +55,7 @@ const MiniBars = memo(function MiniBars({ peaks, filled, width }: { peaks: numbe
     );
   }
   return (
-    <View pointerEvents="none" style={[styles.nativeBars, { width }]}>
+    <View pointerEvents="none" style={[styles.nativeBars, width != null ? { width } : { width: '100%' }]}>
       {peaks.map((h, i) => (
         <View
           key={i}
@@ -92,11 +92,13 @@ export function EmbeddedTrackCard({
   const coverUri = mediaUri(track.cover);
   const peaks = useMemo(() => buildFallbackPeaks(track.id || 1, 56), [track.id]);
 
-  // 播放态用 rAF 直接推进波形遮罩宽度，避免列表重渲染
+  // 播放态用 rAF 直接推进 clip-path，避免切页宽度变化时依赖 onLayout/waveW 闪烁
   useEffect(() => {
     if (!web) return;
     const setPct = (r: number) => {
-      if (maskRef.current) maskRef.current.style.width = `${(Math.min(1, Math.max(0, r)) * 100).toFixed(2)}%`;
+      if (!maskRef.current) return;
+      const clamped = Math.min(1, Math.max(0, r));
+      maskRef.current.style.clipPath = `inset(0 ${((1 - clamped) * 100).toFixed(2)}% 0 0)`;
     };
     setPct(progress);
     if (!isPlaying) return;
@@ -193,8 +195,8 @@ export function EmbeddedTrackCard({
           <ChevronRight size={17} color={HERO_MUTED} strokeWidth={2} />
         </View>
 
-        <View style={styles.waveBox} onLayout={(e) => setWaveW(Math.max(120, e.nativeEvent.layout.width))}>
-          <MiniBars peaks={peaks} filled={false} width={waveW} />
+        <View style={styles.waveBox} onLayout={web ? undefined : (e) => setWaveW(Math.max(120, e.nativeEvent.layout.width))}>
+          <MiniBars peaks={peaks} filled={false} width={web ? undefined : waveW} />
           {web ? (
             createElement(
               'div',
@@ -202,15 +204,12 @@ export function EmbeddedTrackCard({
                 ref: maskRef,
                 style: {
                   position: 'absolute',
-                  top: 0,
-                  bottom: 0,
-                  left: 0,
-                  width: `${(progress * 100).toFixed(2)}%`,
-                  overflow: 'hidden',
+                  inset: 0,
+                  clipPath: `inset(0 ${((1 - progress) * 100).toFixed(2)}% 0 0)`,
                   pointerEvents: 'none',
                 },
               },
-              <MiniBars peaks={peaks} filled width={waveW} />,
+              <MiniBars peaks={peaks} filled />,
             )
           ) : (
             <View pointerEvents="none" style={[styles.nativeMask, { width: `${progress * 100}%` }]}>

@@ -1128,6 +1128,25 @@ button {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
+[data-testid='uc-msg-tab-dm'],
+[data-testid='uc-msg-tab-notif'] {
+  transition: background-color 140ms ease;
+}
+[data-testid='uc-msg-tab-dm']:hover,
+[data-testid='uc-msg-tab-notif']:hover {
+  background-color: var(--uc-dm-hover-bg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-testid='uc-msg-tab-indicator'] {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+}
+@media (forced-colors: active) {
+  [data-testid='uc-msg-tab-indicator'] > * {
+    border-bottom-color: CanvasText !important;
+  }
+}
 [data-testid='uc-dm-conv-row'],
 [data-testid='uc-dm-pick-user'] {
   transition: background-color 120ms ease;

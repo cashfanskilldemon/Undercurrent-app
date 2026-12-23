@@ -7,7 +7,7 @@ import { colors } from '@/constants/theme';
 import { API_BASE } from '@/lib/api';
 import type { PostItem } from '@/lib/types';
 
-type MediaPost = Pick<PostItem, 'image' | 'images' | 'videos'>;
+type MediaPost = Pick<PostItem, 'image' | 'images' | 'videos' | 'altText'>;
 
 const STRIP_GAP = 8;
 /** 条带卡片默认宽高比（图片尺寸加载前兜底） */
@@ -38,9 +38,9 @@ export function PostMedia({ post }: { post: MediaPost }) {
     <>
       {imageUris.length ? (
         useStrip ? (
-          <MediaStrip uris={imageUris} onOpen={setLightboxIdx} />
+          <MediaStrip uris={imageUris} altText={post.altText} onOpen={setLightboxIdx} />
         ) : imageUris.length === 1 && isWeb ? (
-          <SingleWebImage uri={imageUris[0]} onOpen={() => setLightboxIdx(0)} />
+          <SingleWebImage uri={imageUris[0]} altText={post.altText} onOpen={() => setLightboxIdx(0)} />
         ) : (
           <View style={styles.grid}>
             {imageUris.map((uri, i) => (
@@ -95,13 +95,13 @@ export function PostMedia({ post }: { post: MediaPost }) {
         </View>
       ) : null}
 
-      <MediaLightbox uris={imageUris} index={lightboxIdx} onChange={setLightboxIdx} />
+      <MediaLightbox uris={imageUris} altText={post.altText} index={lightboxIdx} onChange={setLightboxIdx} />
     </>
   );
 }
 
 /** Web 单图（参照 Threads）：按原图自然比例自适应缩放，限高不铺满全宽、不强制裁剪 */
-function SingleWebImage({ uri, onOpen }: { uri: string; onOpen: () => void }) {
+function SingleWebImage({ uri, altText, onOpen }: { uri: string; altText?: string | null; onOpen: () => void }) {
   const { height: winH } = useWindowDimensions();
   const maxH = Math.min(420, Math.max(280, Math.round(winH * 0.5)));
   return (
@@ -122,7 +122,7 @@ function SingleWebImage({ uri, onOpen }: { uri: string; onOpen: () => void }) {
         },
         createElement('img', {
           src: uri,
-          alt: '',
+          alt: altText || '',
           draggable: false,
           'data-testid': 'media-strip-img',
           style: {
@@ -144,7 +144,7 @@ function SingleWebImage({ uri, onOpen }: { uri: string; onOpen: () => void }) {
 }
 
 /** Web 多图条带（参照 Threads）：限高紧凑卡片 + 按每张图自然宽高比自适应宽度 + 独立圆角描边 + GPU translate3d 拖动/惯性/回弹 */
-function MediaStrip({ uris, onOpen }: { uris: string[]; onOpen: (idx: number) => void }) {
+function MediaStrip({ uris, altText, onOpen }: { uris: string[]; altText?: string | null; onOpen: (idx: number) => void }) {
   const [boxW, setBoxW] = useState(0);
   const [ratios, setRatios] = useState<Record<number, number>>({});
   const [edges, setEdges] = useState({ prev: false, next: false });
@@ -317,7 +317,12 @@ function MediaStrip({ uris, onOpen }: { uris: string[]; onOpen: (idx: number) =>
   };
 
   return (
-    <View style={[styles.strip, { height: stripH }]} onLayout={(e) => setBoxW(e.nativeEvent.layout.width)}>
+    <View
+      style={[styles.strip, { height: stripH }]}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 0) setBoxW((prev) => (Math.abs(prev - w) < 1 ? prev : w));
+      }}>
       {createElement(
         'div',
         {
@@ -355,7 +360,7 @@ function MediaStrip({ uris, onOpen }: { uris: string[]; onOpen: (idx: number) =>
             createElement('img', {
               key: uri,
               src: uri,
-              alt: '',
+              alt: altText || '',
               draggable: false,
               'data-strip-idx': i,
               'data-testid': 'media-strip-img',
@@ -442,10 +447,12 @@ const arrowCss = (side: 'left' | 'right') => ({
 /** 点击图片打开的大图灯箱预览（支持左右切换、键盘 Esc/方向键、点击空白关闭） */
 function MediaLightbox({
   uris,
+  altText,
   index,
   onChange,
 }: {
   uris: string[];
+  altText?: string | null;
   index: number | null;
   onChange: (next: number | null) => void;
 }) {
@@ -506,7 +513,7 @@ function MediaLightbox({
           createElement('img', {
             key: uris[curIdx],
             src: uris[curIdx],
-            alt: '',
+            alt: altText || '',
             'data-testid': 'media-lightbox-img',
             onClick: (e: ReactMouseEvent) => e.stopPropagation(),
             style: {

@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react-native';
 import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
@@ -29,8 +30,10 @@ const SORTS: { key: SortKey; label: string }[] = [
  */
 export default function PluginsScreen() {
   const insets = useSafeAreaInsets();
-  const { wide } = useBreakpoint();
+  const { id: paramId } = useLocalSearchParams<{ id?: string }>();
+  const { wide, width } = useBreakpoint();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const openedParamRef = useRef<string | null>(null);
 
   const [category, setCategory] = useState('全部');
   const [sort, setSort] = useState<SortKey>('downloads');
@@ -47,6 +50,16 @@ export default function PluginsScreen() {
   const res = useResource<Paged<PluginItem>>('/api/plugins?page=1&size=100');
 
   const items = res.data?.list ?? [];
+
+  useEffect(() => {
+    const pid = Number(paramId ?? 0);
+    if (!pid || !items.length || openedParamRef.current === String(pid)) return;
+    const hit = items.find((p) => p.id === pid);
+    if (hit) {
+      openedParamRef.current = String(pid);
+      setSelected(hit);
+    }
+  }, [paramId, items]);
   const categories = useMemo(
     () => ['全部', ...(meta.data?.categories ?? []).filter((c) => c !== '全部')],
     [meta.data?.categories],
@@ -119,7 +132,7 @@ export default function PluginsScreen() {
         }
         contentContainerStyle={[
           styles.content,
-          { paddingTop: wide ? 22 : insets.top + 12, paddingBottom: insets.bottom + 40 },
+          { paddingTop: wide ? (width < 1700 ? 60 : 22) : insets.top + 12, paddingBottom: insets.bottom + 40 },
         ]}>
         {/* 顶栏 */}
         <View style={styles.topBar}>
@@ -267,6 +280,11 @@ export default function PluginsScreen() {
       <PluginDetailModal
         plugin={selected}
         onClose={() => setSelected(null)}
+        onDeleted={() => res.reload()}
+        onUpdated={(next) => {
+          setSelected(next);
+          res.reload();
+        }}
         onPrev={
           selected && filtered.length > 1
             ? () => {

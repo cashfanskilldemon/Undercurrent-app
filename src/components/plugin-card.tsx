@@ -1,12 +1,16 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Check, ChevronLeft, ChevronRight, Copy, Download, Star, X } from 'lucide-react-native';
+import { Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Check, ChevronLeft, ChevronRight, Copy, Download, Flag, Pencil, Star, Trash2, X } from 'lucide-react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { Avatar } from '@/components/avatar';
+import { EditPluginModal } from '@/components/edit-modals';
+import { confirmDanger, ReportModal } from '@/components/moderation-modals';
 import { colors, hueColor, radius, space, type } from '@/constants/theme';
-import { API_BASE } from '@/lib/api';
+import { API_BASE, api } from '@/lib/api';
 import { formatCount, formatPrice } from '@/lib/format';
+import { useSession } from '@/lib/session';
 import type { PluginItem } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
@@ -290,18 +294,26 @@ export function PluginDetailModal({
   onClose,
   onPrev,
   onNext,
+  onDeleted,
+  onUpdated,
 }: {
   plugin: PluginItem | null;
   onClose: () => void;
   onPrev?: () => void;
   onNext?: () => void;
+  onDeleted?: (id: number) => void;
+  onUpdated?: (plugin: PluginItem) => void;
 }) {
+  const router = useRouter();
+  const { userId } = useSession();
   const { width, height } = useBreakpoint();
   const isSplit = Platform.OS === 'web' ? width >= 780 : false;
   const [imgIdx, setImgIdx] = useState(0);
   const [imgMeta, setImgMeta] = useState<{ uri: string; ratio: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const gallery = plugin?.covers?.length ? plugin.covers : plugin?.cover ? [plugin.cover] : [];
   const safeIdx = Math.min(imgIdx, Math.max(0, gallery.length - 1));
@@ -354,9 +366,11 @@ export function PluginDetailModal({
   };
 
   const triggerDownload = () => {
-    if (plugin?.filePath) {
-      const isExternal = plugin.filePath.startsWith('http');
-      const url = isExternal ? plugin.filePath : `${API_BASE}${plugin.filePath}`;
+    if (!plugin?.filePath) return;
+    api.post(`/api/plugins/${plugin.id}/download`).catch(() => {});
+    const isExternal = plugin.filePath.startsWith('http');
+    const url = isExternal ? plugin.filePath : `${API_BASE}${plugin.filePath}`;
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const a = document.createElement('a');
       a.href = url;
       if (isExternal) {
@@ -368,6 +382,9 @@ export function PluginDetailModal({
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+    } else {
+      Linking.openURL(url).catch(() => {});
+      return;
     }
     setDownloaded(true);
     setTimeout(() => setDownloaded(false), 2600);
@@ -496,22 +513,62 @@ export function PluginDetailModal({
           <View
             testID="uc-plugin-modal-info"
             style={[styles.modalRight, isSplit ? styles.modalRightSplit : styles.modalRightStack]}>
-            {/* 右侧顶栏：作者头像 + 名字 + 复制链接 / 窄屏关闭 */}
+            {/* 右侧顶栏：作者头像 + 名字（可跳主页） + 删除（仅本人） + 复制链接 */}
             <View style={styles.modalRightHead}>
-              <Avatar
-                name={plugin.maker.name}
-                hue={plugin.maker.hue}
-                avatar={plugin.maker.avatar}
-                size={32}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalMakerName} numberOfLines={1}>
-                  {plugin.maker.name}
-                </Text>
-                <Text style={styles.modalMakerHandle} numberOfLines={1}>
-                  @{plugin.maker.handle}
-                </Text>
-              </View>
+              <Pressable
+                onPress={() => {
+                  onClose();
+                  router.push(`/u/${plugin.maker.handle}`);
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                <Avatar
+                  name={plugin.maker.name}
+                  hue={plugin.maker.hue}
+                  avatar={plugin.maker.avatar}
+                  size={32}
+                />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.modalMakerName} numberOfLines={1}>
+                    {plugin.maker.name}
+                  </Text>
+                  <Text style={styles.modalMakerHandle} numberOfLines={1}>
+                    @{plugin.maker.handle}
+                  </Text>
+                </View>
+              </Pressable>
+              {userId != null && plugin.maker.id === userId ? (
+                <>
+                  <Pressable
+                    onPress={() => setEditOpen(true)}
+                    style={styles.headIconBtn}
+                    accessibilityLabel="编辑插件">
+                    <Pencil size={15} strokeWidth={2} color={colors.mutedForeground} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      confirmDanger('删除插件', `确定删除「${plugin.name}」吗？删除后无法恢复。`, async () => {
+                        try {
+                          await api.delete(`/api/plugins/${plugin.id}`);
+                          onClose();
+                          onDeleted?.(plugin.id);
+                        } catch {
+                          // 静默
+                        }
+                      })
+                    }
+                    style={styles.headIconBtn}
+                    accessibilityLabel="删除插件">
+                    <Trash2 size={15} strokeWidth={2} color={colors.mutedForeground} />
+                  </Pressable>
+                </>
+              ) : (
+                <Pressable
+                  onPress={() => setReportOpen(true)}
+                  style={styles.headIconBtn}
+                  accessibilityLabel="举报插件">
+                  <Flag size={15} strokeWidth={2} color={colors.mutedForeground} />
+                </Pressable>
+              )}
               <Pressable
                 onPress={copyLink}
                 style={styles.headIconBtn}
@@ -593,6 +650,10 @@ export function PluginDetailModal({
                   <Text style={styles.downloadHint} numberOfLines={1}>
                     已复制插件链接
                   </Text>
+                ) : !plugin.filePath ? (
+                  <Text style={styles.footerMeta} numberOfLines={1}>
+                    暂无下载资源
+                  </Text>
                 ) : (
                   <>
                     <Text style={styles.footerPrice}>{formatPrice(plugin.price)}</Text>
@@ -608,9 +669,11 @@ export function PluginDetailModal({
               <Pressable
                 testID="uc-plugin-download-btn"
                 accessibilityRole="button"
+                disabled={!plugin.filePath}
                 onPress={triggerDownload}
                 style={({ pressed }) => [
                   styles.downloadBtn,
+                  !plugin.filePath && { opacity: 0.4 },
                   pressed && Platform.OS !== 'web' && styles.pressed,
                 ]}>
                 {downloaded ? (
@@ -626,6 +689,19 @@ export function PluginDetailModal({
           </View>
         </Pressable>
       </Pressable>
+      <EditPluginModal
+        visible={editOpen}
+        plugin={plugin}
+        onClose={() => setEditOpen(false)}
+        onSaved={(next) => onUpdated?.(next)}
+      />
+      <ReportModal
+        visible={reportOpen}
+        targetType="plugin"
+        targetId={plugin.id}
+        label="插件"
+        onClose={() => setReportOpen(false)}
+      />
     </Modal>
   );
 }

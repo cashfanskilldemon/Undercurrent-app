@@ -9,7 +9,6 @@ import {
   MessageCircle,
   Search,
   Sparkles,
-  SquarePen,
   UserPlus,
   X,
 } from 'lucide-react-native';
@@ -39,6 +38,7 @@ import {
 } from '@/components/dm-attachments';
 import { EmbeddedTrackCard } from '@/components/embedded-track-card';
 import { ErrorView } from '@/components/feedback';
+import { ForwardedPostCard } from '@/components/forward-post-modal';
 import { mediaUri } from '@/components/post-grid';
 import { colors, radius } from '@/constants/theme';
 import { api } from '@/lib/api';
@@ -116,6 +116,9 @@ export default function MessagesScreen() {
 
   const [messages, setMessages] = useState<DirectMessageItem[]>([]);
   const [msgLoading, setMsgLoading] = useState(false);
+  const [msgErr, setMsgErr] = useState<string | null>(null);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
@@ -131,17 +134,20 @@ export default function MessagesScreen() {
   const [notifLoading, setNotifLoading] = useState(false);
 
   const [newOpen, setNewOpen] = useState(false);
+  const [openErr, setOpenErr] = useState<string | null>(null);
   const [userQ, setUserQ] = useState('');
   const [userHits, setUserHits] = useState<UserProfile[]>([]);
   const [userLoading, setUserLoading] = useState(false);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const activeIdRef = useRef<number | null>(null);
+  const convCountRef = useRef(0);
   const lastMsgIdRef = useRef<number>(0);
   const openedHandleRef = useRef<string | null>(null);
   const focusedRef = useRef(true);
 
   activeIdRef.current = activeId;
+  convCountRef.current = convs.length;
 
   const scrollToBottom = useCallback((animated = false) => {
     setTimeout(() => {
@@ -190,7 +196,10 @@ export default function MessagesScreen() {
   const loadThread = useCallback(
     async (convId: number, afterId?: number) => {
       if (!userId) return;
-      if (!afterId) setMsgLoading(true);
+      if (!afterId) {
+        setMsgLoading(true);
+        setMsgErr(null);
+      }
       try {
         const path = afterId
           ? `/api/messages/conversations/${convId}/messages?afterId=${afterId}&limit=50`
@@ -211,12 +220,13 @@ export default function MessagesScreen() {
           }
         } else {
           setMessages(rows);
+          setHasMoreHistory(rows.length >= 50);
           lastMsgIdRef.current = rows.length ? rows[rows.length - 1].id : 0;
           scrollToBottom(false);
           markConvRead(convId);
         }
-      } catch {
-        // 轮询失败静默保留当前记录
+      } catch (e) {
+        if (!afterId) setMsgErr(e instanceof Error ? e.message : '加载消息失败');
       } finally {
         if (!afterId) setMsgLoading(false);
       }
@@ -253,22 +263,47 @@ export default function MessagesScreen() {
         setNewOpen(false);
         setUserQ('');
       } catch (e) {
-        setSendErr(e instanceof Error ? e.message : '无法发起私信');
+        const msg = e instanceof Error ? e.message : '无法发起私信';
+        setOpenErr(msg);
+        setSendErr(msg);
       }
     },
     [userId],
   );
 
+  const loadOlderMessages = async () => {
+    if (!activeId || !messages.length || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const oldestId = messages[0].id;
+      const older = await api.get<DirectMessageItem[]>(
+        `/api/messages/conversations/${activeId}/messages?beforeId=${oldestId}&limit=50`,
+      );
+      if (activeIdRef.current !== activeId) return;
+      setHasMoreHistory(older.length >= 50);
+      if (older.length > 0) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          return [...older.filter((m) => !seen.has(m.id)), ...prev];
+        });
+      }
+    } catch {
+      setMsgErr('加载更早消息失败');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
   // 首屏加载 + 页面聚焦时刷会话与通知
   useFocusEffect(
     useCallback(() => {
       focusedRef.current = true;
-      loadConversations(convs.length > 0);
+      loadConversations(convCountRef.current > 0);
       loadNotifications();
       return () => {
         focusedRef.current = false;
       };
-    }, [loadConversations, loadNotifications, convs.length]),
+    }, [loadConversations, loadNotifications]),
   );
 
   // URL ?to=handle 自动打开或新建会话
@@ -336,10 +371,11 @@ export default function MessagesScreen() {
   }, [newOpen, userQ, userId]);
 
   const sendPayload = async (payload: {
-    msgType: 'text' | 'image' | 'sticker' | 'track';
+    msgType: 'text' | 'image' | 'sticker' | 'track' | 'post';
     content?: string;
     mediaUrl?: string;
     trackId?: number;
+    postId?: number;
   }) => {
     if (sending || !activeId) return;
     setSending(true);
@@ -359,22 +395,33 @@ export default function MessagesScreen() {
             ? '[表情]'
             : sent.msgType === 'track'
               ? `[作品] ${sent.track?.title ?? ''}`
-              : sent.content;
+              : sent.msgType === 'post'
+                ? `[转发] ${(sent.post?.body ?? '').slice(0, 28)}`
+                : sent.content;
       setConvs((prev) => {
         const cur = prev.find((c) => c.id === activeId);
         if (!cur) return prev;
+        const nextRemaining =
+          cur.remainingFreeMessages != null
+            ? Math.max(0, cur.remainingFreeMessages - 1)
+            : cur.remainingFreeMessages;
         const updated: ConversationItem = {
           ...cur,
           lastMessage: preview,
           lastSenderId: sent.senderId,
           lastMessageAt: sent.createdAt,
           unreadCount: 0,
+          remainingFreeMessages: nextRemaining,
         };
         return [updated, ...prev.filter((c) => c.id !== activeId)];
       });
       scrollToBottom(true);
     } catch (e) {
-      setSendErr(e instanceof Error ? e.message : '发送失败');
+      const msg = e instanceof Error ? e.message : '发送失败';
+      setSendErr(msg);
+      if (msg.includes('3 条') || msg.includes('回关')) {
+        loadConversations(true);
+      }
     } finally {
       setSending(false);
     }
@@ -462,6 +509,8 @@ export default function MessagesScreen() {
   }, [convs, filterQ]);
 
   const activeConv = convs.find((c) => c.id === activeId) ?? null;
+  const freeLeft = activeConv?.remainingFreeMessages ?? null;
+  const quotaBlocked = freeLeft != null && freeLeft <= 0;
   const dmUnreadTotal = convs.reduce((s, c) => s + (c.unreadCount || 0), 0);
   const bottomOffset = playingTrack ? 70 : 0;
 
@@ -495,30 +544,27 @@ export default function MessagesScreen() {
             style={[
               styles.listPaneBase,
               wide ? styles.listPaneWide : styles.listPaneNarrow,
-              { paddingTop: wide ? 20 : insets.top + 10 },
             ]}>
-            <View style={styles.listHeader}>
-              <Text style={styles.heading}>消息</Text>
-              <Pressable
-                testID="uc-dm-new-btn"
-                onPress={() => setNewOpen(true)}
-                style={styles.iconBtn}
-                accessibilityLabel="新建私信">
-                <SquarePen size={18} color={colors.strong} strokeWidth={1.9} />
-              </Pressable>
-            </View>
-
-            {/* 私信 / 通知 极简文字切换（对齐 Instagram DM：消息 / 陌生消息） */}
-            <View style={styles.modeTabs} accessibilityRole="tablist">
+            {/* 私信 / 通知 顶栏双 Tab：等宽 68px 高，底线与右侧 chatHead 齐平 */}
+            <View
+              style={[
+                styles.modeTabs,
+                wide ? styles.modeTabsWide : { paddingTop: insets.top, height: insets.top + 54 },
+              ]}
+              accessibilityRole="tablist"
+              accessibilityLabel="消息分类">
               <Pressable
                 testID="uc-msg-tab-dm"
                 accessibilityRole="tab"
                 accessibilityState={{ selected: mode === 'dm' }}
                 onPress={() => setMode('dm')}
-                hitSlop={6}>
-                <Text style={[styles.modeTabText, mode === 'dm' && styles.modeTabTextActive]}>
-                  私信{dmUnreadTotal > 0 ? ` (${dmUnreadTotal})` : ''}
-                </Text>
+                style={styles.modeTab}>
+                <Text style={[styles.modeTabText, mode === 'dm' && styles.modeTabTextActive]}>私信</Text>
+                {dmUnreadTotal > 0 ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>{dmUnreadTotal > 99 ? '99+' : dmUnreadTotal}</Text>
+                  </View>
+                ) : null}
               </Pressable>
               <Pressable
                 testID="uc-msg-tab-notif"
@@ -528,11 +574,25 @@ export default function MessagesScreen() {
                   setMode('notif');
                   loadNotifications();
                 }}
-                hitSlop={6}>
-                <Text style={[styles.modeTabText, mode === 'notif' && styles.modeTabTextActive]}>
-                  通知{notifUnread > 0 ? ` (${notifUnread})` : ''}
-                </Text>
+                style={styles.modeTab}>
+                <Text style={[styles.modeTabText, mode === 'notif' && styles.modeTabTextActive]}>通知</Text>
+                {notifUnread > 0 ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>{notifUnread > 99 ? '99+' : notifUnread}</Text>
+                  </View>
+                ) : null}
               </Pressable>
+              <View
+                pointerEvents="none"
+                testID="uc-msg-tab-indicator"
+                style={[
+                  styles.modeTabIndicatorSlot,
+                  Platform.OS === 'web'
+                    ? ({ transform: mode === 'notif' ? 'translateX(100%)' : 'translateX(0%)' } as any)
+                    : { left: mode === 'notif' ? '50%' : '0%' },
+                ]}>
+                <View style={styles.modeTabIndicatorBar} />
+              </View>
             </View>
 
             {mode === 'dm' ? (
@@ -646,7 +706,7 @@ export default function MessagesScreen() {
 
         {/* 右栏：对话气泡区 或 通知流 */}
         {mode === 'notif' && wide ? (
-          <View style={[styles.chatPane, { paddingTop: 20 }]}>
+          <View style={styles.chatPane}>
             <NotifList
               items={notifs}
               unread={notifUnread}
@@ -660,6 +720,11 @@ export default function MessagesScreen() {
           <View style={styles.chatPane}>
             {!activeConv ? (
               <View style={styles.emptyChat}>
+                {sendErr ? (
+                  <Text testID="uc-dm-open-err" style={styles.sendErr}>
+                    {sendErr}
+                  </Text>
+                ) : null}
                 <View style={styles.emptyCircle}>
                   <ArtSendIcon size={26} color={colors.strong} />
                 </View>
@@ -703,7 +768,20 @@ export default function MessagesScreen() {
                   showsVerticalScrollIndicator={false}
                   style={styles.msgScroll}
                   contentContainerStyle={styles.msgContent}>
-                  {msgLoading && !messages.length ? (
+                  {hasMoreHistory && messages.length > 0 ? (
+                    <Pressable
+                      testID="uc-dm-load-older"
+                      onPress={loadOlderMessages}
+                      disabled={loadingOlder}
+                      style={{ alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 14 }}>
+                      <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>
+                        {loadingOlder ? '加载中…' : '加载更早消息'}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {msgErr && !messages.length ? (
+                    <ErrorView message={msgErr} onRetry={() => activeId && loadThread(activeId)} />
+                  ) : msgLoading && !messages.length ? (
                     <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 30 }} />
                   ) : messages.length === 0 ? (
                     <Text style={styles.msgEmptyTip}>还没有消息，先打个招呼吧</Text>
@@ -791,7 +869,23 @@ export default function MessagesScreen() {
                               if (kind === 'track' && m.track) {
                                 return (
                                   <View testID="uc-dm-track-msg" style={styles.chatTrackWrap}>
-                                    <EmbeddedTrackCard track={m.track} />
+                                    <EmbeddedTrackCard track={m.track} artist={m.trackArtist ?? undefined} />
+                                  </View>
+                                );
+                              }
+                              if (kind === 'post' && m.post) {
+                                return (
+                                  <View
+                                    testID="uc-dm-post-msg"
+                                    style={[styles.chatPostWrap, mine && { alignItems: 'flex-end' }]}>
+                                    <ForwardedPostCard post={m.post} />
+                                    {m.content ? (
+                                      <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubblePeer]}>
+                                        <Text style={[styles.bubbleText, mine ? styles.bubbleTextMine : styles.bubbleTextPeer]}>
+                                          {m.content}
+                                        </Text>
+                                      </View>
+                                    ) : null}
                                   </View>
                                 );
                               }
@@ -812,8 +906,20 @@ export default function MessagesScreen() {
 
                 {sendErr ? <Text style={styles.sendErr}>{sendErr}</Text> : null}
 
+                {freeLeft != null ? (
+                  <View
+                    testID="uc-dm-quota-bar"
+                    style={[styles.quotaBar, quotaBlocked && styles.quotaBarBlocked]}>
+                    <Text style={[styles.quotaText, quotaBlocked && styles.quotaTextBlocked]}>
+                      {quotaBlocked
+                        ? '已达单向消息上限（3/3）· 等待对方回复或互关后可继续发信'
+                        : `单向关注 · 对方回复或互关前还可发 ${freeLeft} 条消息`}
+                    </Text>
+                  </View>
+                ) : null}
+
                 <View style={[styles.composerBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-                  {popOpen ? (
+                  {popOpen && !quotaBlocked ? (
                     <EmojiStickerPopover
                       refreshKey={stickerRefreshKey}
                       onInsertEmoji={(em) => setDraft((prev) => `${prev}${em}`)}
@@ -824,10 +930,11 @@ export default function MessagesScreen() {
                       onClose={() => setPopOpen(false)}
                     />
                   ) : null}
-                  <View style={styles.composerPill}>
+                  <View style={[styles.composerPill, quotaBlocked && { opacity: 0.5 }]}>
                     <Pressable
                       testID="uc-dm-emoji-btn"
                       onPress={() => setPopOpen((v) => !v)}
+                      disabled={quotaBlocked}
                       hitSlop={6}
                       style={[styles.composerIconBtn, popOpen && styles.composerIconBtnOn]}
                       accessibilityLabel="表情与表情包">
@@ -836,6 +943,9 @@ export default function MessagesScreen() {
                     <TextInput
                       testID="uc-dm-input"
                       value={draft}
+                      editable={!quotaBlocked}
+                      multiline
+                      numberOfLines={1}
                       onChangeText={(v) => {
                         setDraft(v);
                         if (sendErr) setSendErr(null);
@@ -849,7 +959,7 @@ export default function MessagesScreen() {
                           sendMessage();
                         }
                       }}
-                      placeholder="发消息…"
+                      placeholder={quotaBlocked ? '等待对方回复或互关…' : '发消息…'}
                       placeholderTextColor={colors.mutedForeground}
                       maxLength={1000}
                       style={styles.composerInput}
@@ -857,7 +967,7 @@ export default function MessagesScreen() {
                     <Pressable
                       testID="uc-dm-img-btn"
                       onPress={pickAndSendImage}
-                      disabled={uploadingImg || sending}
+                      disabled={quotaBlocked || uploadingImg || sending}
                       hitSlop={6}
                       style={styles.composerIconBtn}
                       accessibilityLabel="发送图片">
@@ -873,6 +983,7 @@ export default function MessagesScreen() {
                         setPopOpen(false);
                         setTrackOpen(true);
                       }}
+                      disabled={quotaBlocked}
                       hitSlop={6}
                       style={styles.composerIconBtn}
                       accessibilityLabel="分享音乐作品">
@@ -881,8 +992,8 @@ export default function MessagesScreen() {
                     <Pressable
                       testID="uc-dm-send"
                       onPress={sendMessage}
-                      disabled={!draft.trim() || sending}
-                      style={[styles.sendBtn, (!draft.trim() || sending) && { opacity: 0.35 }]}
+                      disabled={quotaBlocked || !draft.trim() || sending}
+                      style={[styles.sendBtn, (quotaBlocked || !draft.trim() || sending) && { opacity: 0.35 }]}
                       accessibilityLabel="发送">
                       <ArtSendIcon size={17} color={colors.primaryForeground} />
                     </Pressable>
@@ -929,10 +1040,20 @@ export default function MessagesScreen() {
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>新建私信</Text>
-              <Pressable onPress={() => setNewOpen(false)} hitSlop={8}>
+              <Pressable
+                onPress={() => {
+                  setOpenErr(null);
+                  setNewOpen(false);
+                }}
+                hitSlop={8}>
                 <X size={18} color={colors.mutedForeground} />
               </Pressable>
             </View>
+            {openErr ? (
+              <Text testID="uc-dm-modal-err" style={styles.modalErr}>
+                {openErr}
+              </Text>
+            ) : null}
             <View style={styles.modalSearchWrap}>
               <Search size={15} color={colors.mutedForeground} strokeWidth={2} />
               <TextInput
@@ -1019,15 +1140,25 @@ function NotifList({
                 key={item.id}
                 onPress={() => onOpen(item)}
                 style={[styles.notifRow, !item.read && styles.notifUnread]}>
-                {item.actor ? (
-                  <Avatar name={item.actor.name} hue={item.actor.hue} avatar={item.actor.avatar} size={38} />
-                ) : (
-                  <View style={styles.notifIconCircle}>
-                    <Icon size={16} color={colors.strong} strokeWidth={1.9} />
-                  </View>
-                )}
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={styles.notifBody}>{item.body}</Text>
+                <View style={styles.notifAvatarWrap}>
+                  {item.actor ? (
+                    <Avatar name={item.actor.name} hue={item.actor.hue} avatar={item.actor.avatar} size={40} />
+                  ) : (
+                    <View style={styles.notifIconCircle}>
+                      <Icon size={16} color={colors.strong} strokeWidth={1.9} />
+                    </View>
+                  )}
+                  {item.actor ? (
+                    <View style={styles.notifTypeBadge}>
+                      <Icon size={10} color={colors.primaryForeground} strokeWidth={2.2} />
+                    </View>
+                  ) : null}
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text style={styles.notifBody}>
+                    {item.actor ? <Text style={styles.notifActor}>{item.actor.name} </Text> : null}
+                    {item.body}
+                  </Text>
                   <Text style={styles.convTime}>{relativeTime(item.createdAt)}</Text>
                 </View>
                 {!item.read ? <View style={styles.unreadDot} /> : null}
@@ -1055,47 +1186,61 @@ const styles = StyleSheet.create({
     borderRightWidth: 1,
     borderRightColor: colors.border,
   },
-  listHeader: {
+  modeTabs: {
+    position: 'relative',
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 2,
+    alignItems: 'stretch',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
-  heading: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-    color: colors.strong,
+  modeTabsWide: {
+    height: 68,
   },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
-  },
-
-  modeTabs: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 2,
+    gap: 6,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer', userSelect: 'none' } as any) : null),
   },
   modeTabText: {
-    fontSize: 14,
-    lineHeight: 19,
-    fontWeight: '500',
-    letterSpacing: 0.1,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
+    letterSpacing: 0.2,
     color: colors.mutedForeground,
-    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   modeTabTextActive: {
-    fontWeight: '700',
     color: colors.strong,
+  },
+  tabBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.destructive,
+  },
+  tabBadgeText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: '#ffffff',
+    fontVariant: ['tabular-nums'],
+  },
+  modeTabIndicatorSlot: {
+    position: 'absolute',
+    left: 0,
+    bottom: -1,
+    width: '50%',
+    alignItems: 'center',
+  },
+  modeTabIndicatorBar: {
+    width: 56,
+    borderBottomWidth: 2,
+    borderBottomColor: colors.primary,
   },
 
   searchWrap: {
@@ -1154,7 +1299,7 @@ const styles = StyleSheet.create({
     color: colors.mutedForeground,
   },
   convPreviewUnread: { color: colors.strong, fontWeight: '500' },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary, flexShrink: 0 },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.destructive, flexShrink: 0 },
 
   emptyList: { paddingVertical: 40, alignItems: 'center', gap: 12 },
   notifSideHint: { paddingVertical: 32, alignItems: 'center', gap: 12 },
@@ -1245,17 +1390,32 @@ const styles = StyleSheet.create({
   },
   chatImg: { width: '100%', height: '100%' },
   chatTrackWrap: { width: 340, maxWidth: '100%', marginTop: -10 },
+  chatPostWrap: { maxWidth: '78%', gap: 6, alignItems: 'flex-start' },
+  quotaBar: {
+    marginHorizontal: 18,
+    marginTop: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: colors.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+  quotaBarBlocked: { borderColor: colors.borderStrong, opacity: 0.9 },
+  quotaText: { fontSize: 12, color: colors.mutedForeground, textAlign: 'center' },
+  quotaTextBlocked: { color: colors.strong, fontWeight: '500' },
 
   sendErr: { fontSize: 12.5, color: colors.destructive, paddingHorizontal: 20, paddingBottom: 6 },
+  modalErr: { fontSize: 12.5, color: colors.destructive, paddingHorizontal: 14, paddingTop: 10 },
   composerBar: { paddingHorizontal: 18, paddingTop: 10, position: 'relative' },
   composerPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 44,
+    minHeight: 44,
     paddingLeft: 8,
     paddingRight: 6,
-    borderRadius: radius.full,
+    borderRadius: 22,
     backgroundColor: colors.input,
     borderWidth: 1,
     borderColor: colors.border,
@@ -1274,10 +1434,14 @@ const styles = StyleSheet.create({
   composerInput: {
     flex: 1,
     minWidth: 0,
-    height: '100%',
     fontSize: 14.5,
+    lineHeight: 20,
+    paddingTop: 11,
+    paddingBottom: 11,
+    maxHeight: 110,
     color: colors.strong,
     outlineStyle: 'none' as any,
+    ...(Platform.OS === 'web' ? ({ resize: 'none', boxSizing: 'border-box' } as any) : null),
   },
   sendBtn: {
     width: 32,
@@ -1339,16 +1503,34 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  notifUnread: { backgroundColor: colors.card },
+  notifUnread: {
+    backgroundColor:
+      Platform.OS === 'web' ? ('var(--uc-dm-hover-bg, rgba(255,255,255,0.04))' as any) : colors.elevated,
+  },
+  notifAvatarWrap: { position: 'relative', width: 40, height: 40, flexShrink: 0 },
+  notifTypeBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: colors.primary,
+    borderWidth: 2,
+    borderColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   notifIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: colors.elevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
   notifBody: { fontSize: 14, lineHeight: 20, color: colors.strong },
+  notifActor: { fontWeight: '700', color: colors.strong },
 
   guest: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 24 },
   guestTitle: { fontSize: 18, fontWeight: '700', color: colors.strong },

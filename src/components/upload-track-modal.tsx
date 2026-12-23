@@ -158,19 +158,12 @@ export function UploadTrackModal({
     try {
       const form = new FormData();
       form.append('file', file);
-      const [dur, res] = await Promise.all([
+      const [dur, data] = await Promise.all([
         probeAudioDuration(file),
-        fetch(`${API_BASE}/api/tracks/upload-audio`, {
-          method: 'POST',
-          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-          body: form,
-          signal: controller.signal,
-        }),
+        api.upload<{ path: string; fileName?: string }>('/api/tracks/upload-audio', form, controller.signal),
       ]);
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.code !== 0) throw new Error(json?.message ?? '音频上传失败');
-      setAudioPath(json.data.path);
-      setAudioName(json.data.fileName || file.name);
+      setAudioPath(data.path);
+      setAudioName(data.fileName || file.name);
       setAudioSize(formatBytes(file.size));
       setDurationSec(dur);
       if (!title.trim()) {

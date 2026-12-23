@@ -18,9 +18,11 @@ import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Avatar } from '@/components/avatar';
 import { PostCard } from '@/components/post-card';
 import { EmptyView, ErrorView, FootLoading } from '@/components/feedback';
+import { StoryViewerModal } from '@/components/story-viewer';
 import { colors, radius, space } from '@/constants/theme';
 import { useComposer } from '@/lib/composer';
-import type { PostItem, UserProfile } from '@/lib/types';
+import { useSession } from '@/lib/session';
+import type { PostItem, StoryItem, UserProfile } from '@/lib/types';
 import { usePaged, useResource } from '@/lib/use-paged';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
@@ -68,8 +70,9 @@ function StoryRing({ name, hue, avatar }: { name: string; hue: number; avatar?: 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { wide } = useBreakpoint();
+  const { wide, centerMaxWidth } = useBreakpoint();
   const { openComposer } = useComposer();
+  const { userId } = useSession();
   const [tab, setTab] = useState<FeedTab>('for-you');
 
   // 日常动态横滑：记录滚动位置/视口与内容宽度，决定箭头显示与点击滚动量
@@ -94,7 +97,20 @@ export default function HomeScreen() {
     storiesRef.current?.scrollTo({ x: Math.max(0, x + dir * step), animated: true });
   }, [storyScroll]);
 
-  const suggested = useResource<UserProfile[]>('/api/users/suggested?limit=8');
+  const me = useResource<UserProfile>(userId != null ? `/api/users/${userId}` : null);
+  const storyFeed = useResource<StoryItem[]>('/api/stories/feed?limit=100', { refreshOnBump: true });
+  const [viewingStories, setViewingStories] = useState<StoryItem[] | null>(null);
+  const storyAuthors = (() => {
+    const map = new Map<number, { user: { id: number; name: string; handle: string; hue: number; avatar?: string | null }; items: StoryItem[] }>();
+    for (const s of storyFeed.data ?? []) {
+      const a = s.author;
+      if (!a) continue;
+      const entry = map.get(s.userId) ?? { user: a, items: [] };
+      entry.items.push(s);
+      map.set(s.userId, entry);
+    }
+    return Array.from(map.values());
+  })();
   const feed = usePaged<PostItem>('/api/posts', {
     ...(tab === 'following' ? { following: true } : {}),
   }, 10);
@@ -112,7 +128,7 @@ export default function HomeScreen() {
   );
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, wide && { width: '100%', maxWidth: centerMaxWidth, alignSelf: 'center' }]}>
       {/* 顶部双 Tab：左侧推荐、右侧关注（去掉标题与副标题） */}
       <View style={[styles.tabs, { paddingTop: wide ? 8 : insets.top + 4 }]}>
         <Pressable testID="home-tab" onPress={() => setTab('for-you')} style={styles.tab}>
@@ -145,7 +161,12 @@ export default function HomeScreen() {
           <View>
             {/* 发帖入口 */}
             <View style={styles.composer}>
-              <Avatar name="潮汐线" hue={122} size={38} />
+              <Avatar
+                name={me.data?.name ?? '我'}
+                hue={me.data?.hue ?? 122}
+                avatar={me.data?.avatar}
+                size={38}
+              />
               <Pressable onPress={() => openComposer('post')} style={styles.composerPrompt}>
                 <Text style={styles.composerText}>地下发生了什么？</Text>
               </Pressable>
@@ -163,8 +184,8 @@ export default function HomeScreen() {
               </Pressable>
             </View>
 
-            {/* 日常动态：艺人头像条（Ins 式彩色圆环），两侧有滚动箭头 */}
-            {suggested.data && suggested.data.length > 0 && (
+            {/* 日常动态：真实发布过日常的用户（点击直接打开 StoryViewerModal） */}
+            {storyAuthors.length > 0 && (
               <View style={styles.storiesBlock}>
                 <View style={styles.storiesWrap} onLayout={onStoryLayout}>
                   <ScrollView
@@ -176,8 +197,8 @@ export default function HomeScreen() {
                     onContentSizeChange={onStoryContentSize}
                     scrollEventThrottle={16}
                   >
-                    {suggested.data.map((u) => (
-                      <Pressable key={u.id} onPress={() => router.push(`/u/${u.handle}`)} style={styles.story}>
+                    {storyAuthors.map(({ user: u, items }) => (
+                      <Pressable key={u.id} onPress={() => setViewingStories(items)} style={styles.story}>
                         <StoryRing name={u.name} hue={u.hue} avatar={u.avatar} />
                         <Text style={styles.storyName} numberOfLines={1}>{u.name}</Text>
                       </Pressable>
@@ -221,6 +242,17 @@ export default function HomeScreen() {
           <FootLoading loading={feed.loadingMore} hasMore={feed.hasMore} count={feed.items.length} />
         }
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+      />
+
+      <StoryViewerModal
+        visible={Boolean(viewingStories)}
+        stories={viewingStories ?? []}
+        isOwner={Boolean(viewingStories?.length && userId != null && viewingStories[0].userId === userId)}
+        onClose={() => setViewingStories(null)}
+        onDeleted={(deletedId) => {
+          setViewingStories((prev) => (prev ? prev.filter((s) => s.id !== deletedId) : null));
+          storyFeed.reload(true);
+        }}
       />
     </View>
   );

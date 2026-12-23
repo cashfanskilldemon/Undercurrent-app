@@ -49,6 +49,7 @@ export default function DiscoverScreen() {
   const { userId } = useSession();
   const { wide } = useBreakpoint();
   const params = useLocalSearchParams<{ q?: string; tag?: string }>();
+  const tag = (params.tag ?? '').trim();
   const query = (params.q ?? params.tag ?? '').trim();
 
   const [draft, setDraft] = useState(query);
@@ -68,7 +69,11 @@ export default function DiscoverScreen() {
     refreshOnBump: true,
   });
   const result = useResource<SearchResult>(
-    query ? `/api/search?q=${encodeURIComponent(query)}&limit=12` : null,
+    params.q?.trim() ? `/api/search?q=${encodeURIComponent(params.q.trim())}&limit=12` : null,
+    { refreshOnBump: true },
+  );
+  const tagPostsRes = useResource<Paged<PostItem>>(
+    !params.q?.trim() && tag ? `/api/posts?tag=${encodeURIComponent(tag)}&size=50` : null,
     { refreshOnBump: true },
   );
 
@@ -98,9 +103,9 @@ export default function DiscoverScreen() {
   const data = result.data;
   const artistHits = data?.users ?? [];
   const trackHits = data?.tracks ?? [];
-  const postHits = data?.posts ?? [];
+  const postHits = !params.q?.trim() && tag ? (tagPostsRes.data?.list ?? []) : (data?.posts ?? []);
   const pluginHits = data?.plugins ?? [];
-  const total = data?.total ?? 0;
+  const total = !params.q?.trim() && tag ? postHits.length : (data?.total ?? 0);
 
   const submit = () => {
     const q = draft.trim();

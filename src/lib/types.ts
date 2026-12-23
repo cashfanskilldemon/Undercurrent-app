@@ -15,6 +15,8 @@ export interface UserBrief {
   followers?: number;
   /** 关注数：预览卡统计三列用，后端 UserProfileVO 有返回 */
   following?: number;
+  /** 推荐关注接口返回 */
+  followed?: boolean;
 }
 
 export interface TrackBrief {
@@ -31,7 +33,8 @@ export interface Attachment {
   track?: TrackBrief | null;
 }
 
-export type ReplyScope = 'anyone' | 'followers' | 'following' | 'mentioned';
+export type PostVisibility = 'public' | 'followers' | 'mutual' | 'private' | 'blocked';
+export type ReplyScope = 'anyone' | 'followers' | 'mutual' | 'following' | 'mentioned';
 
 export interface PostItem {
   id: number;
@@ -54,12 +57,16 @@ export interface PostItem {
   musicTrackId?: number | null;
   place?: string | null;
   pollId?: number | null;
-  visibility?: 'public' | 'private' | 'blocked';
+  visibility?: PostVisibility;
+  collaborators?: string[] | null;
+  hiddenFrom?: string[] | null;
   aiLabel?: boolean;
   scheduledAt?: string | null;
   hideCounts?: boolean;
   commentsDisabled?: boolean;
   replyScope?: ReplyScope;
+  replyBlockedReason?: string | null;
+  altText?: string | null;
   createdAt: string;
   liked: boolean;
   saved: boolean;
@@ -105,9 +112,13 @@ export interface TrackItem {
 export interface TrackComment {
   id: number;
   trackId: number;
+  parentId?: number | null;
   user: UserBrief;
   atSec?: number | null;
   body: string;
+  likesCount?: number;
+  dislikesCount?: number;
+  myReaction?: 'like' | 'dislike' | null;
   createdAt?: string;
 }
 
@@ -192,6 +203,23 @@ export interface ConversationItem {
   lastSenderId?: number | null;
   lastMessageAt?: string | null;
   unreadCount: number;
+  iFollow?: boolean;
+  peerFollowsMe?: boolean;
+  mutualFollow?: boolean;
+  /** 非互关且对方尚未回复时剩余可发条数（0..3），无限制时为 null */
+  remainingFreeMessages?: number | null;
+}
+
+/** 私信转发的帖子摘要 */
+export interface PostBrief {
+  id: number;
+  authorName: string;
+  authorHandle: string;
+  authorAvatar?: string | null;
+  authorHue?: number | null;
+  body: string;
+  image?: string | null;
+  channel?: string | null;
 }
 
 /** 私信消息（与后端 DirectMessageVO 对应） */
@@ -200,10 +228,13 @@ export interface DirectMessageItem {
   conversationId: number;
   senderId: number;
   content: string;
-  msgType?: 'text' | 'image' | 'sticker' | 'track';
+  msgType?: 'text' | 'image' | 'sticker' | 'track' | 'post';
   mediaUrl?: string | null;
   trackId?: number | null;
   track?: TrackBrief | null;
+  trackArtist?: UserBrief | null;
+  postId?: number | null;
+  post?: PostBrief | null;
   read: boolean;
   createdAt: string;
 }
@@ -237,6 +268,8 @@ export interface CreateStoryPayload {
 export interface UserProfile extends UserBrief {
   following?: number;
   followed?: boolean;
+  blocked?: boolean;
+  blockedMe?: boolean;
   tracks?: number;
   posts?: number;
   links?: UserLink[];
@@ -335,8 +368,8 @@ export interface CreatePostPayload {
   musicTrackId?: number;
   place?: string;
   poll?: { durationH: number; options: string[] };
-  /** 可见范围：public 公开 / private 私密 / blocked 屏蔽 */
-  visibility?: 'public' | 'private' | 'blocked';
+  /** 可见范围：public 公开 / followers 粉丝 / mutual 互关 / private 私密 / blocked 屏蔽 */
+  visibility?: PostVisibility;
   /** 合作者用户 id */
   collaborators?: number[];
   /** 不可见名单：这些用户看不到这篇帖子 */

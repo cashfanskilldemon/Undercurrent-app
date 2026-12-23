@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
   NavDiscoverIcon,
@@ -11,16 +11,20 @@ import {
   NavTracksIcon,
 } from '@/components/nav-icons';
 import { colors } from '@/constants/theme';
+import { useDmUnreadCount, useUnreadCount } from '@/lib/unread';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
 export default function TabsLayout() {
   // 宽屏 Web 用左侧导航，底部 tab 栏隐藏；窄屏/原生保持底部 tab
   const { wide } = useBreakpoint();
+  const unreadTotal = useUnreadCount() + useDmUnreadCount();
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        animation: 'none',
+        freezeOnBlur: true,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.mutedForeground,
         tabBarStyle: wide
@@ -53,7 +57,30 @@ export default function TabsLayout() {
         name="messages"
         options={{
           title: '消息',
-          tabBarIcon: ({ color, focused }) => <NavMessagesIcon size={21} color={color} active={focused} />,
+          tabBarIcon: ({ color, focused }) => (
+            <View style={{ position: 'relative' }}>
+              <NavMessagesIcon size={21} color={color} active={focused} />
+              {unreadTotal > 0 ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    right: -6,
+                    top: -3,
+                    minWidth: 14,
+                    height: 14,
+                    paddingHorizontal: 3,
+                    borderRadius: 7,
+                    backgroundColor: '#ff3b45',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}>
+                  <Text style={{ color: '#fff', fontSize: 9, fontWeight: '700' }}>
+                    {unreadTotal > 99 ? '99+' : unreadTotal}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ),
         }}
       />
       <Tabs.Screen name="notifications" options={{ href: null }} />

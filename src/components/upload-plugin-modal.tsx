@@ -142,16 +142,10 @@ export function UploadPluginModal({
     try {
       const form = new FormData();
       form.append('file', file);
-      const res = await fetch(`${API_BASE}/api/plugins/upload-file`, {
-        method: 'POST',
-        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-        body: form,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.code !== 0) throw new Error(json?.message ?? '上传失败');
+      const data = await api.upload<{ path: string; fileName?: string }>('/api/plugins/upload-file', form);
       const sizeStr = formatBytes(file.size);
-      setFilePath(json.data.path);
-      setPackageName(json.data.fileName || file.name);
+      setFilePath(data.path);
+      setPackageName(data.fileName || file.name);
       setPackageSize(sizeStr);
       if (sizeStr && !fileSize.trim()) setFileSize(sizeStr);
     } catch (e) {

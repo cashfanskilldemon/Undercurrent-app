@@ -49,10 +49,19 @@ export default function PostsScreen() {
   const tag = String(params.tag ?? '');
   const hasFilter = !!(keyword || date || exact || kind || authorId || tag);
 
-  const { wide } = useBreakpoint();
+  const { wide, centerMaxWidth } = useBreakpoint();
   const [channel, setChannel] = useState('全部');
   const meta = useResource<Meta>('/api/meta');
-  const feed = usePaged<PostItem>('/api/posts', { channel }, 10);
+  const feed = usePaged<PostItem>(
+    '/api/posts',
+    {
+      channel,
+      ...(keyword ? { keyword } : {}),
+      ...(tag ? { tag } : {}),
+      ...(authorId ? { author: authorId } : {}),
+    },
+    10,
+  );
   const mounted = useRef(false);
 
   useFocusEffect(
@@ -65,25 +74,20 @@ export default function PostsScreen() {
     }, [feed.refresh]),
   );
 
-  // 后端暂无搜索接口：在已加载的帖子中按关键词 + 高级条件客户端过滤
+  // 关键词/标签/作者由后端 /api/posts 检索，仅精确匹配/日期/附件类型在客户端细筛
   const visible = useMemo(() => {
     let list = feed.items;
 
-    if (keyword) {
+    if (keyword && exact) {
       const k = keyword.toLowerCase();
-      list = list.filter((it) => {
-        const fields = exact
-          ? [it.body]
-          : [it.body, it.author.name, it.channel, it.author.handle, ...it.tags];
-        return fields.some((v) => (v ?? '').toLowerCase().includes(k));
-      });
+      list = list.filter((it) => (it.body ?? '').toLowerCase().includes(k));
     }
 
     const days = DATE_SPANS[date];
     if (days) {
       const now = Date.now();
       list = list.filter((it) => {
-        const t = new Date(it.createdAt).getTime();
+        const t = new Date((it.createdAt ?? '').replace(' ', 'T')).getTime();
         return !Number.isNaN(t) && now - t <= days * 86400000;
       });
     }
@@ -94,11 +98,8 @@ export default function PostsScreen() {
       );
     }
 
-    if (authorId) list = list.filter((it) => it.author.id === authorId);
-    if (tag) list = list.filter((it) => it.tags.some((t) => t.toLowerCase() === tag.toLowerCase()));
-
     return list;
-  }, [feed.items, keyword, exact, date, kind, authorId, tag]);
+  }, [feed.items, keyword, exact, date, kind]);
 
   const authorName = authorId
     ? feed.items.find((it) => it.author.id === authorId)?.author.name ?? `用户 ${authorId}`
@@ -117,7 +118,7 @@ export default function PostsScreen() {
   const channels = meta.data?.channels.map((c) => c.name) ?? ['全部'];
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, wide && { width: '100%', maxWidth: centerMaxWidth, alignSelf: 'center' }]}>
       <View style={[styles.header, { paddingTop: (wide ? 20 : insets.top + 10) }]}>
         {wide ? (
           <Text style={styles.title}>讨论</Text>
@@ -168,7 +169,7 @@ export default function PostsScreen() {
           ListFooterComponent={
             <FootLoading
               loading={feed.loadingMore}
-              hasMore={!hasFilter && feed.hasMore}
+              hasMore={feed.hasMore}
               count={visible.length}
             />
           }

@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, ChevronUp, Crop, Image as ImageIcon, MapPin, Music2, Play, Plus, Search, Smile, Upload, UserPlus, X, ZoomIn } from 'lucide-react-native';
-import { createElement, useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
@@ -22,9 +22,7 @@ export type PublishExtras = {
   collaborators?: number[];
   aiLabel?: boolean;
   scheduledAt?: string;
-  visibility?: 'public' | 'private' | 'blocked';
   hideCounts?: boolean;
-  commentsDisabled?: boolean;
   /** 不可见名单（这些用户看不到这篇帖子） */
   hiddenFrom?: number[];
 };
@@ -45,12 +43,14 @@ const RATIOS: { label: string; value: number | null }[] = [
 
 /** 通用弹壳：默认底部抽屉；center=true 时居中大面板（图片上传用）。
  *  boxStyle：面板容器的动画样式（发布页从右滑入用）；modalAnim：Modal 自带动画，默认 fade */
-function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, onBack, right, boxStyle, webBoxStyle, headStyle, titleWebStyle, modalAnim = 'fade' }: SheetProps & {
+function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, topOffset, onBack, right, boxStyle, webBoxStyle, headStyle, titleWebStyle, modalAnim = 'fade' }: SheetProps & {
   title: string;
   children: React.ReactNode;
   center?: boolean;
   narrow?: boolean;
   wide?: boolean;
+  /** 顶部固定偏移：设值后弹窗顶部锁死，底部伸缩时标题栏不上下抖动 */
+  topOffset?: number;
   onBack?: () => void;
   right?: React.ReactNode;
   boxStyle?: any;
@@ -74,7 +74,7 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   );
   return (
     <Modal transparent animationType={modalAnim} onRequestClose={onClose}>
-        <View style={[s.overlay, center && s.overlayCenter]}>
+        <View style={[s.overlay, center && s.overlayCenter, topOffset != null && { justifyContent: 'flex-start', paddingTop: topOffset }]}>
           <Pressable style={s.backdrop} onPress={onClose} />
           {Platform.OS === 'web' && webBoxStyle
             ? createElement('div', {
@@ -275,13 +275,11 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const [aiLabel, setAiLabel] = useState(false);
   const [scheduleOn, setScheduleOn] = useState(false);
   const [scheduledAt, setScheduledAt] = useState('');
-  const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [showShare, setShowShare] = useState(true);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [hiddenFrom, setHiddenFrom] = useState<{ id: number; name: string; hue: number; avatar?: string | null }[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [hideCounts, setHideCounts] = useState(false);
-  const [commentsOff, setCommentsOff] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   /** 由 photos 派生：当前编辑图与已上传路径列表 */
@@ -735,9 +733,7 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
       collaborators: collaborators.map((c) => c.id),
       aiLabel,
       scheduledAt: scheduleOn ? scheduledAt : undefined,
-      visibility,
       hideCounts,
-      commentsDisabled: commentsOff,
       hiddenFrom: hiddenFrom.map((c) => c.id),
     });
   };
@@ -948,23 +944,15 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
           </View>
 
           <Pressable onPress={() => setShowShare((v) => !v)} style={s.pubSectionHead}>
-            <Text style={s.pubSectionTitle}>修改可见范围</Text>
+            <Text style={s.pubSectionTitle}>不给谁看</Text>
             {showShare
               ? <ChevronUp size={16} color={colors.mutedForeground} strokeWidth={2} />
               : <ChevronDown size={16} color={colors.mutedForeground} strokeWidth={2} />}
           </Pressable>
           {showShare ? (
             <View>
-              <View style={s.pubRow}>
-                <Text style={s.pubRowStrong}>公开</Text>
-                <PubSwitch on={visibility === 'public'} onChange={() => setVisibility('public')} />
-              </View>
-              <View style={s.pubRow}>
-                <Text style={s.pubRowStrong}>私密</Text>
-                <PubSwitch on={visibility === 'private'} onChange={() => setVisibility('private')} />
-              </View>
               <Pressable onPress={() => setHiddenOpen(true)} style={s.pubRow}>
-                <Text style={s.pubRowStrong}>不可见</Text>
+                <Text style={s.pubRowStrong}>不可见名单</Text>
                 <View style={s.visMenuRight}>
                   {hiddenFrom.length ? <Text style={s.visCount}>{hiddenFrom.length} 人</Text> : null}
                   <ChevronRight size={16} color={colors.mutedForeground} strokeWidth={2} />
@@ -989,13 +977,6 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
                 <Text style={s.pubHint}>
                   只有你能看到这篇帖子的获赞数和浏览量。你可以稍后在帖子顶部的 ⋯ 菜单中更改这项设置。如需隐藏其他用户帖子的获赞数，请前往你的账户设置。 <Text style={s.pubLink}>详细了解</Text>
                 </Text>
-              </View>
-              <View style={s.pubBlock}>
-                <View style={s.pubRow}>
-                  <Text style={s.pubRowStrong}>关闭评论功能</Text>
-                  <PubSwitch on={commentsOff} onChange={(v) => setCommentsOff(v)} />
-                </View>
-                <Text style={s.pubHint}>你可以稍后点击帖子顶部的 ⋯ 菜单来更改这项设置。</Text>
               </View>
             </>
           ) : null}
@@ -1421,21 +1402,103 @@ export function PollEditor({ value, onChange, onClose }: SheetProps & {
 
 /* ---------------- 4. 引用帖子 ---------------- */
 export function QuotePicker({ onPick, onClose }: SheetProps & { onPick: (post: PostItem) => void }) {
+  const { height: winH } = useWindowDimensions();
   const [tab, setTab] = useState<'saved' | 'liked' | 'mine'>('saved');
   const [items, setItems] = useState<PostItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [bodyH, setBodyH] = useState<number>(320);
+  const cacheRef = useRef<Partial<Record<'saved' | 'liked' | 'mine', PostItem[]>>>({});
+  const contentRef = useRef<any>(null);
+  const contentAnim = useRef(new Animated.Value(1)).current;
+  const reduceMotion =
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   useEffect(() => {
+    const cached = cacheRef.current[tab];
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+      return;
+    }
+    let alive = true;
     setLoading(true);
-    setItems([]);
     api.get<PostItem[]>(`/api/posts/candidates?tab=${tab}&limit=50`)
-      .then((r) => setItems(r ?? []))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
+      .then((r) => {
+        const list = r ?? [];
+        cacheRef.current[tab] = list;
+        if (alive) setItems(list);
+      })
+      .catch(() => {
+        if (alive) setItems([]);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => { alive = false; };
   }, [tab]);
 
+  // 内容就绪后同步测真实高度 + 轻淡入微位移，配合顶部锁死避免整个弹窗上下抖动
+  useLayoutEffect(() => {
+    if (loading) return;
+    if (Platform.OS === 'web') {
+      const el = contentRef.current as HTMLElement | null;
+      if (el && typeof el.scrollHeight === 'number') {
+        const next = Math.min(440, Math.max(140, Math.ceil(el.scrollHeight)));
+        setBodyH((prev) => (prev === next ? prev : next));
+      }
+    }
+    contentAnim.stopAnimation();
+    if (reduceMotion) {
+      contentAnim.setValue(1);
+    } else {
+      contentAnim.setValue(0);
+      Animated.timing(contentAnim, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [items, loading, tab, contentAnim, reduceMotion]);
+
+  const scrollBody = (
+    <ScrollView style={s.quoteScroll} contentContainerStyle={s.quoteScrollContent}>
+      <Animated.View
+        style={{
+          opacity: loading ? 0.5 : contentAnim,
+          transform: reduceMotion
+            ? undefined
+            : [{ translateY: contentAnim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
+        }}>
+        <View
+          ref={contentRef}
+          style={!loading && items.length === 0 ? s.bodyEmpty : s.quoteInner}>
+          {loading && items.length === 0 ? <ActivityIndicator color={colors.foreground} /> : null}
+          {items.map((p) => (
+            <Pressable key={p.id} onPress={() => onPick(p)} style={s.postRow}>
+              <Text style={s.postAuthor}>{p.author.name} <Text style={s.postHandle}>@{p.author.handle}</Text></Text>
+              <Text style={s.postBody} numberOfLines={2}>{p.body}</Text>
+            </Pressable>
+          ))}
+          {!loading && items.length === 0 ? (
+            <Text style={s.empty}>
+              {tab === 'saved' ? '你收藏的帖子会显示在这里。' : tab === 'liked' ? '你点赞的帖子会显示在这里。' : '你还没有发过帖子。'}
+            </Text>
+          ) : null}
+        </View>
+      </Animated.View>
+    </ScrollView>
+  );
+
   return (
-    <Sheet title="选择要引用的帖子" onClose={onClose} center narrow>
+    <Sheet
+      title="选择要引用的帖子"
+      onClose={onClose}
+      center
+      narrow
+      topOffset={Math.max(48, Math.round(winH * 0.22))}>
       <View style={s.tabs}>
         {([['saved', '已收藏'], ['liked', '已点赞'], ['mine', '你的帖子']] as const).map(([k, label]) => (
           <Pressable key={k} onPress={() => setTab(k)} style={[s.tab, tab === k && s.tabOn]}>
@@ -1443,20 +1506,21 @@ export function QuotePicker({ onPick, onClose }: SheetProps & { onPick: (post: P
           </Pressable>
         ))}
       </View>
-      <ScrollView style={[s.body, !loading && items.length === 0 && s.bodyEmpty]}>
-        {loading ? <ActivityIndicator color={colors.foreground} /> : null}
-        {items.map((p) => (
-          <Pressable key={p.id} onPress={() => onPick(p)} style={s.postRow}>
-            <Text style={s.postAuthor}>{p.author.name} <Text style={s.postHandle}>@{p.author.handle}</Text></Text>
-            <Text style={s.postBody} numberOfLines={2}>{p.body}</Text>
-          </Pressable>
-        ))}
-        {!loading && items.length === 0 ? (
-          <Text style={s.empty}>
-            {tab === 'saved' ? '你收藏的帖子会显示在这里。' : tab === 'liked' ? '你点赞的帖子会显示在这里。' : '你还没有发过帖子。'}
-          </Text>
-        ) : null}
-      </ScrollView>
+      {Platform.OS === 'web'
+        ? createElement('div', {
+            style: {
+              height: `${bodyH}px`,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              contain: 'layout paint',
+              willChange: reduceMotion ? 'auto' : 'height',
+              transition: reduceMotion ? 'none' : 'height 260ms cubic-bezier(0.2, 0.9, 0.25, 1)',
+            },
+          }, scrollBody)
+        : (
+          <View style={s.quoteBodyWrap}>{scrollBody}</View>
+        )}
     </Sheet>
   );
 }
@@ -1723,6 +1787,10 @@ const s = StyleSheet.create({
   title: { fontSize: 16, fontWeight: '700', color: colors.foreground },
   body: { paddingHorizontal: 20, minHeight: 120, maxHeight: 440 },
   bodyEmpty: { minHeight: 320, justifyContent: 'center' },
+  quoteBodyWrap: { overflow: 'hidden', minHeight: 140, maxHeight: 440 },
+  quoteScroll: { flex: 1, paddingHorizontal: 20 },
+  quoteScrollContent: { flexGrow: 1 },
+  quoteInner: { paddingBottom: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingVertical: 14 },
   stickerCell: { width: 72, height: 72, borderRadius: 14, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   stickerImg: { width: 60, height: 60, resizeMode: 'contain' },
@@ -1746,7 +1814,14 @@ const s = StyleSheet.create({
   smallBtnOff: { backgroundColor: colors.accent },
   smallBtnText: { fontSize: 13.5, fontWeight: '600', color: colors.background },
   tabs: { flexDirection: 'row', marginHorizontal: 20, marginBottom: 8, backgroundColor: colors.accent, borderRadius: radius.lg, padding: 3 },
-  tab: { flex: 1, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  tab: {
+    flex: 1,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    ...(Platform.OS === 'web' ? ({ userSelect: 'none', cursor: 'pointer', transition: 'background-color 160ms ease' } as any) : null),
+  },
   tabOn: { backgroundColor: colors.foreground },
   tabText: { fontSize: 13.5, fontWeight: '600', color: colors.mutedForeground },
   tabTextOn: { color: colors.background, fontWeight: '700' },

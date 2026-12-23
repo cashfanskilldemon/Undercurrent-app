@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { BadgeCheck, Search, SlidersHorizontal, UserRound, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { AdvancedSearch, EMPTY_CRITERIA, type AdvancedCriteria } from '@/components/advanced-search';
 import { Avatar } from '@/components/avatar';
@@ -41,7 +41,8 @@ export function RightRail() {
   const [query, setQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [criteria, setCriteria] = useState<AdvancedCriteria>(EMPTY_CRITERIA);
-  const [followed, setFollowed] = useState<number[]>([]);
+  const [followedMap, setFollowedMap] = useState<Record<number, boolean>>({});
+  const [policyTitle, setPolicyTitle] = useState<string | null>(null);
   /** 鼠标悬停的推荐用户 id，用于弹出 ID 卡片（仅名字触发） */
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   /** 卡片收起中：先播退出动画，动画结束才真正卸载（与菜单的 180ms 一致） */
@@ -127,15 +128,15 @@ export function RightRail() {
     router.push(buildSearchUrl(query.trim(), c));
   };
 
-  const toggleFollow = async (id: number) => {
-    const wasFollowing = followed.includes(id);
+  const toggleFollow = async (p: UserBrief) => {
+    const wasFollowing = followedMap[p.id] ?? Boolean(p.followed);
     // 乐观更新：先切 UI，失败回滚
-    setFollowed((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
+    setFollowedMap((prev) => ({ ...prev, [p.id]: !wasFollowing }));
     try {
-      const r = await api.post<{ followed: boolean }>(`/api/users/${id}/follow`);
-      setFollowed((prev) => (r.followed ? [...new Set([...prev, id])] : prev.filter((v) => v !== id)));
+      const r = await api.post<{ followed: boolean }>(`/api/users/${p.id}/follow`);
+      setFollowedMap((prev) => ({ ...prev, [p.id]: r.followed }));
     } catch {
-      setFollowed((prev) => (wasFollowing ? [...new Set([...prev, id])] : prev.filter((v) => v !== id)));
+      setFollowedMap((prev) => ({ ...prev, [p.id]: wasFollowing }));
     }
   };
 
@@ -200,7 +201,7 @@ export function RightRail() {
         <Text style={styles.hint}>加载中…</Text>
       ) : null}
       {people.map((p) => {
-        const on = followed.includes(p.id);
+        const on = followedMap[p.id] ?? Boolean(p.followed);
         /** 只有名字（id）触发卡片，头像/关注按钮不触发 */
         const nameHoverProps =
           Platform.OS === 'web'
@@ -234,7 +235,7 @@ export function RightRail() {
                 <Text
                   style={[styles.personBio, { fontSize: bioSize, marginTop: 3 }]}
                   numberOfLines={bioLines}>
-                  {demoBioList(p)}
+                  {realBio(p)}
                 </Text>
                 <Text
                   style={[styles.personMeta, { fontSize: metaSize, marginTop: 3 }]}
@@ -243,7 +244,7 @@ export function RightRail() {
                 </Text>
               </View>
               <Pressable
-                onPress={() => toggleFollow(p.id)}
+                onPress={() => toggleFollow(p)}
                 hitSlop={4}
                 style={[
                   styles.followBtn,
@@ -267,7 +268,7 @@ export function RightRail() {
                 closing={cardClosing}
                 width={hoverWidth}
                 onOpenProfile={() => router.push(`/u/${p.handle}`)}
-                onToggleFollow={() => toggleFollow(p.id)}
+                onToggleFollow={() => toggleFollow(p)}
                 onMessage={() => router.push(`/messages?to=${encodeURIComponent(p.handle)}` as any)}
                 onEnter={onNameEnter.bind(null, p.id)}
                 onLeave={onNameLeave}
@@ -282,76 +283,44 @@ export function RightRail() {
         <View style={styles.footerLine}>
           <Text style={styles.footerText}>© 2026</Text>
           <Text style={styles.footerText}>Undercurrent</Text>
-          <Text style={styles.footerText}>条款</Text>
-          <Text style={styles.footerText}>隐私政策</Text>
+          <Pressable onPress={() => setPolicyTitle('服务条款')} hitSlop={4}>
+            <Text style={[styles.footerText, styles.footerLink]}>条款</Text>
+          </Pressable>
+          <Pressable onPress={() => setPolicyTitle('隐私政策')} hitSlop={4}>
+            <Text style={[styles.footerText, styles.footerLink]}>隐私政策</Text>
+          </Pressable>
         </View>
-        <Text style={styles.footerText}>Cookie 政策</Text>
+        <Pressable onPress={() => setPolicyTitle('Cookie 政策')} hitSlop={4}>
+          <Text style={[styles.footerText, styles.footerLink]}>Cookie 政策</Text>
+        </Pressable>
       </View>
+
+      <Modal visible={Boolean(policyTitle)} transparent animationType="fade" onRequestClose={() => setPolicyTitle(null)}>
+        <Pressable style={styles.policyBackdrop} onPress={() => setPolicyTitle(null)}>
+          <Pressable style={styles.policyCard} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.policyTitle}>{policyTitle}</Text>
+            <Text style={styles.policyBody}>
+              {policyTitle === '服务条款'
+                ? 'Undercurrent 为地下音乐创作与交流社区。请尊重原创与采样版权，勿上传侵权、违法或骚扰内容。'
+                : policyTitle === '隐私政策'
+                  ? '我们仅保存账号登录、关注互动与私信所需的最少字段，不会向第三方出售个人数据。'
+                  : '本地存储仅用于保存登录令牌、深浅色外观偏好与提示音开关，可随时在浏览器或退出登录时清除。'}
+            </Text>
+            <Pressable onPress={() => setPolicyTitle(null)} style={styles.policyBtn}>
+              <Text style={styles.policyBtnText}>知道了</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
 
-/** 卡片里的英文显示名（列表仍用数据库昵称）；后端 UserBrief 加 displayName 后可替换 */
-const DEMO_NAMES: Record<string, string> = {
-  'ghostwire': 'Ghostwire',
-  'line9': 'Line 9',
-  'nightshift404': 'Nightshift 404',
-  'ashe.mp3': 'Ashe',
-  'solderdad': 'Solderdad',
-  'kirakyrakira': 'Kyra',
-  'brentfaiyaz': 'Brent Faiyaz',
-  'shorthordie': 'Shorthordie',
-  'studiosusdog': 'Studio Sus',
-  'bobbyshmurda': 'Bobby Shmurda',
-};
-/** 占位简介（英文）：后端 UserBrief 加 bio 字段后可替换；长短不一，卡片高度随内容自适应 */
-const DEMO_BIOS: Record<string, string> = {
-  'ghostwire': "Raised in the studio, making beats that don't scream.",
-  'line9': 'Sampling collector on Line 9 — tapes and old machines.',
-  'nightshift404': 'Nightshift 404 · releasing tracks only after 2 a.m.',
-  'ashe.mp3': 'Musician · Chongqing. Making sound and making night.',
-  'solderdad': 'Improvisation at the bench — circuits and drum machines.',
-  'kirakyrakira': 'Kyra Ziver · ISO Supremacy.',
-  'brentfaiyaz': 'ISO Supremacy.',
-  'shorthordie': 'CaptainHook 🍌 I love you like you love me',
-  'studiosusdog': 'Too much dogecoin, studio in the basement.',
-  'bobbyshmurda': 'INTERNATIONAL BODMON || || shadow banned still looking good however 😀 Independent...',
-};
-/** 兜底简介：按 id 取，保证每个用户都有 */
-const FALLBACK_BIOS = [
-  'Underground electronic artist · independent producer.',
-  'Tapes, 808s and late-night inspiration.',
-  'Making sound from the edge of the city.',
-  'Let the music speak for itself.',
-];
-/** 列表行简介：中英混排、长短不一（参照 Threads），后端 UserBrief 加 bio 字段后可替换 */
-const DEMO_BIOS_LIST: Record<string, string> = {
-  'ghostwire': 'Making sound and making night.',
-  'line9': '九号线上的采样收集者，磁带和旧电脑。',
-  'nightshift404': '夜班404 · only after 2 a.m.',
-  'ashe.mp3': '音乐人 · 重庆。',
-  'solderdad': '焊台前的即兴，电路与鼓机一起发热。Circuit bender & drum machine lover.',
-  'kirakyrakira': 'Kyra Ziver · ISO Supremacy.',
-  'brentfaiyaz': 'ISO Supremacy.',
-  'shorthordie': 'CaptainHook 🍌 I love you like you love me',
-  'studiosusdog': '录音棚在地下室，狗狗加密货币太多。',
-  'bobbyshmurda': 'INTERNATIONAL BODMON || shadow banned but still looking good 😀',
-};
-/** 列表简介：优先占位，再 role/city，最后兜底 */
-function demoBioList(p: UserBrief): string {
-  if (DEMO_BIOS_LIST[p.handle]) return DEMO_BIOS_LIST[p.handle];
-  if (p.role && p.city) return `${p.role} · ${p.city}`;
-  return 'Underground sounds. 在地下做声音。';
-}
-
-/** 卡片显示名：优先英文占位，否则用 handle 首字母大写 */
-function demoName(p: UserBrief): string {
-  return DEMO_NAMES[p.handle] ?? p.handle.replace(/(^|_)(\w)/g, (_, __, c: string) => c.toUpperCase());
-}
-/** 卡片简介：优先占位，最后兜底（全英文） */
-function demoBio(p: UserBrief): string {
-  if (DEMO_BIOS[p.handle]) return DEMO_BIOS[p.handle];
-  return FALLBACK_BIOS[p.id % FALLBACK_BIOS.length];
+function realBio(p: UserBrief): string {
+  const b = p.bio?.trim();
+  if (b) return b;
+  const rc = [p.role, p.city].filter(Boolean).join(' · ');
+  return rc || '地下音乐社区成员';
 }
 
 /** 推荐关注行上悬浮的 ID 卡片（参照 Threads）：头像、名字、粉丝数、关注/发消息 */
@@ -389,7 +358,7 @@ function HoverCard({
           <View style={styles.hoverNameRow}>
             <Pressable onPress={onOpenProfile} hitSlop={4}>
               <Text style={styles.hoverName} numberOfLines={1}>
-                {demoName(person)}
+                {person.name}
               </Text>
             </Pressable>
             {person.verified ? <BadgeCheck size={15} strokeWidth={2.2} color="#3897f0" /> : null}
@@ -397,7 +366,7 @@ function HoverCard({
           <Text style={styles.hoverHandle} numberOfLines={1}>
             @{person.handle}
           </Text>
-          <Text style={styles.hoverBio}>{demoBio(person)}</Text>
+          <Text style={styles.hoverBio}>{realBio(person)}</Text>
           <View style={styles.hoverFollowers}>
             <UserRound size={13} color={colors.mutedForeground} />
             <Text style={styles.hoverMeta}>
@@ -406,7 +375,7 @@ function HoverCard({
           </View>
         </View>
         <Pressable onPress={onOpenProfile} hitSlop={4}>
-          <Avatar name={demoName(person)} hue={person.hue} avatar={person.avatar} size={68} />
+          <Avatar name={person.name} hue={person.hue} avatar={person.avatar} size={68} />
         </Pressable>
       </View>
       <View style={styles.hoverActions}>
@@ -550,4 +519,11 @@ const styles = StyleSheet.create({
   },
   footerLine: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 8 },
   footerText: { ...type.caption, color: colors.mutedForeground, fontSize: 12, lineHeight: 17 },
+  footerLink: { textDecorationLine: 'underline' as any, ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null) },
+  policyBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.62)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  policyCard: { width: '100%', maxWidth: 380, borderRadius: 16, padding: 20, gap: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
+  policyTitle: { fontSize: 16, fontWeight: '700', color: colors.strong },
+  policyBody: { fontSize: 13.5, lineHeight: 20, color: colors.foreground },
+  policyBtn: { height: 36, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  policyBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
 });

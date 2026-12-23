@@ -7,6 +7,7 @@ import {
   Copy,
   Heart,
   MessageCircle,
+  MoreHorizontal,
   Pause,
   Play,
   Send,
@@ -29,12 +30,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { Avatar } from '@/components/avatar';
+import { EditTrackModal } from '@/components/edit-modals';
 import { ErrorView } from '@/components/feedback';
+import { confirmDanger, ReportModal, useDismiss } from '@/components/moderation-modals';
 import { mediaUri } from '@/components/post-grid';
 import { colors, hueColor, radius, space } from '@/constants/theme';
 import { api } from '@/lib/api';
 import { formatCount, formatDuration, relativeTime } from '@/lib/format';
 import { useAudioPlayer } from '@/lib/player';
+import { bumpRefresh } from '@/lib/refresh';
 import { useSession } from '@/lib/session';
 import type { Paged, PluginItem, TrackComment, TrackItem, UserBrief, UserProfile } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
@@ -267,12 +271,17 @@ export default function TrackDetailScreen() {
   const [activePinId, setActivePinId] = useState<number | null>(null);
   const [hoverPinId, setHoverPinId] = useState<number | null>(null);
   const [heldPin, setHeldPin] = useState<TrackComment | null>(null);
-  // shortcut: 评论点赞/差评暂存本地会话，需要跨设备落库时再加 track_comment_reaction 表
   const [pinReactions, setPinReactions] = useState<Record<number, 'like' | 'dislike'>>({});
   const [replyToId, setReplyToId] = useState<number | null>(null);
+  const [replyErr, setReplyErr] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [replySending, setReplySending] = useState(false);
   const [followedOverride, setFollowedOverride] = useState<boolean | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const menuRef = useRef<any>(null);
+  useDismiss(menuOpen, () => setMenuOpen(false), menuRef);
   const [hoverSec, setHoverSec] = useState<number | null>(null);
   const [decodedPeaks, setDecodedPeaks] = useState<number[] | null>(null);
 
@@ -282,7 +291,13 @@ export default function TrackDetailScreen() {
   const waveHeadRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setComments(commentsRes.data ?? []);
+    const list = commentsRes.data ?? [];
+    setComments(list);
+    const hydrated: Record<number, 'like' | 'dislike'> = {};
+    for (const c of list) {
+      if (c.myReaction === 'like' || c.myReaction === 'dislike') hydrated[c.id] = c.myReaction;
+    }
+    setPinReactions(hydrated);
   }, [commentsRes.data]);
 
   useEffect(() => {
@@ -496,40 +511,72 @@ export default function TrackDetailScreen() {
     }
   };
 
-  const toggleReaction = (cid: number, kind: 'like' | 'dislike') => {
+  const toggleReaction = async (cid: number, kind: 'like' | 'dislike') => {
+    const prevReaction = pinReactions[cid] ?? comments.find((c) => c.id === cid)?.myReaction ?? null;
+    const optimistic = prevReaction === kind ? null : kind;
     setPinReactions((prev) => {
       const next = { ...prev };
-      if (next[cid] === kind) delete next[cid];
-      else next[cid] = kind;
+      if (optimistic) next[cid] = optimistic;
+      else delete next[cid];
       return next;
     });
+    try {
+      const r = await api.post<{ myReaction?: 'like' | 'dislike' | null; likesCount?: number; dislikesCount?: number }>(
+        `/api/tracks/${track.id}/comments/${cid}/reaction`,
+        { kind },
+      );
+      setPinReactions((prev) => {
+        const next = { ...prev };
+        if (r.myReaction) next[cid] = r.myReaction;
+        else delete next[cid];
+        return next;
+      });
+      setComments((list) =>
+        list.map((c) =>
+          c.id === cid
+            ? { ...c, myReaction: r.myReaction ?? null, likesCount: r.likesCount, dislikesCount: r.dislikesCount }
+            : c,
+        ),
+      );
+    } catch {
+      setPinReactions((prev) => {
+        const next = { ...prev };
+        if (prevReaction) next[cid] = prevReaction;
+        else delete next[cid];
+        return next;
+      });
+    }
   };
 
   const openInlineReply = (c: TrackComment) => {
     if (replyToId === c.id) {
       setReplyToId(null);
       setReplyDraft('');
+      setReplyErr(null);
       return;
     }
     setReplyToId(c.id);
     setReplyDraft(`@${c.user.name} `);
+    setReplyErr(null);
   };
 
   const submitInlineReply = async (target: TrackComment) => {
     const body = replyDraft.trim();
     if (!body || replySending) return;
     setReplySending(true);
+    setReplyErr(null);
     try {
       const created = await api.post<TrackComment>(`/api/tracks/${track.id}/comments`, {
         body,
         atSec: target.atSec ?? null,
+        parentId: target.parentId ?? target.id,
       });
       setComments((prev) => [created, ...prev]);
       setCommentsCount((n) => n + 1);
       setReplyToId(null);
       setReplyDraft('');
-    } catch {
-      // 保留输入供重试
+    } catch (e) {
+      setReplyErr(e instanceof Error ? e.message : '回复失败，请重试');
     } finally {
       setReplySending(false);
     }
@@ -1050,6 +1097,7 @@ export default function TrackDetailScreen() {
                           </Pressable>
 
                           {isReplying ? (
+                            <View>
                             <View testID="uc-comment-reply-row" style={styles.inlineReplyRow}>
                               <View style={styles.inlineReplyBox}>
                                 <TextInput
@@ -1091,6 +1139,8 @@ export default function TrackDetailScreen() {
                                 accessibilityLabel="关闭回复框">
                                 <X size={15} color={colors.mutedForeground} strokeWidth={2} />
                               </Pressable>
+                            </View>
+                            {replyErr ? <Text style={{ fontSize: 12, color: colors.destructive, marginTop: 4 }}>{replyErr}</Text> : null}
                             </View>
                           ) : null}
                         </View>
@@ -1170,6 +1220,66 @@ export default function TrackDetailScreen() {
                   </Text>
                 </Pressable>
               ) : null}
+              <View ref={menuRef} style={{ position: 'relative', zIndex: menuOpen ? 50 : 0 }}>
+                <Pressable
+                  onPress={() => setMenuOpen((v) => !v)}
+                  accessibilityLabel="更多操作"
+                  style={[styles.followBtn, styles.followBtnOn, { flexDirection: 'row', gap: 6 }]}>
+                  <MoreHorizontal size={16} color={colors.foreground} />
+                  <Text style={[styles.followBtnText, styles.followBtnTextOn]}>{isSelf ? '管理作品' : '更多'}</Text>
+                </Pressable>
+                {menuOpen ? (
+                  <View style={{ position: 'absolute', top: 42, right: 0, zIndex: 40, minWidth: 148, paddingVertical: 4, borderRadius: 12, backgroundColor: colors.menuBg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.menuBorder }}>
+                    {isSelf ? (
+                      <>
+                        <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setEditOpen(true); }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>编辑作品</Text>
+                        </Pressable>
+                        <Pressable
+                          style={{ paddingHorizontal: 14, paddingVertical: 9 }}
+                          onPress={() => {
+                            setMenuOpen(false);
+                            confirmDanger('删除作品', `确定删除「${track.title}」吗？删除后无法恢复。`, async () => {
+                              await api.delete(`/api/tracks/${track.id}`);
+                              bumpRefresh();
+                              router.replace('/tracks');
+                            });
+                          }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>删除作品</Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <>
+                        <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setReportOpen(true); }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>举报作品</Text>
+                        </Pressable>
+                        <Pressable
+                          style={{ paddingHorizontal: 14, paddingVertical: 9 }}
+                          onPress={() => {
+                            setMenuOpen(false);
+                            confirmDanger('拉黑作者', `拉黑 @${track.artist.handle} 后，双方将互相不可见。`, async () => {
+                              await api.post(`/api/users/${track.artist.id}/block`);
+                              bumpRefresh();
+                              router.replace('/tracks');
+                            });
+                          }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>拉黑 @{track.artist.handle}</Text>
+                        </Pressable>
+                      </>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+              <EditTrackModal
+                visible={editOpen}
+                track={track}
+                onClose={() => setEditOpen(false)}
+                onSaved={() => {
+                  bumpRefresh();
+                  detail.reload(true);
+                }}
+              />
+              <ReportModal visible={reportOpen} targetType="track" targetId={track.id} label="作品" onClose={() => setReportOpen(false)} />
 
               <View style={styles.statsRow}>
                 <View style={styles.statCell}>

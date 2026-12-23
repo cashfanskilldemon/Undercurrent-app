@@ -173,7 +173,7 @@ export function SideNav() {
         onPress={() => router.push('/')}
         style={[
           styles.logoBtn,
-          { width: sideNavWidth, marginBottom: isMessages ? 44 : compactH ? space.sm : space.lg },
+          { width: sideNavWidth, marginBottom: compactH ? space.sm : space.lg },
         ]}
         accessibilityLabel="UNDERCURRENT 首页">
         {/* 横向锁定：波浪标居中于左栏，英文标挂在右侧空白里 */}

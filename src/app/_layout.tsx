@@ -12,12 +12,14 @@ import { MiniPlayer } from '@/components/mini-player';
 import { RightRail } from '@/components/right-rail';
 import { SideNav } from '@/components/side-nav';
 import { colors } from '@/constants/theme';
-import { setCurrentUserId, setUnauthorizedHandler } from '@/lib/api';
+import { api, setCurrentUserId, setUnauthorizedHandler } from '@/lib/api';
 import { restoreAuth, signOut } from '@/lib/auth';
 import { ComposerProvider } from '@/lib/composer';
 import { AudioPlayerProvider } from '@/lib/player';
 import { SessionContext } from '@/lib/session';
+import { playCue } from '@/lib/sound';
 import { applyTheme, readThemeChoice } from '@/lib/theme-mode';
+import { setDmUnreadCount, setUnreadCount } from '@/lib/unread';
 import { CENTER_MAX_WIDTH, useBreakpoint } from '@/lib/use-breakpoint';
 
 /** 未登录可以停留的页面 */
@@ -41,10 +43,52 @@ export default function RootLayout() {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       signOut();
+      setUnreadCount(0);
+      setDmUnreadCount(0);
       setUserId(null);
     });
     return () => setUnauthorizedHandler(null);
   }, []);
+
+  // 全局轻量未读轮询（20s，仅标签页可见时）：让左导航/移动端角标跨页面实时更新，并在新增未读时响提示音
+  useEffect(() => {
+    if (userId == null) {
+      setUnreadCount(0);
+      setDmUnreadCount(0);
+      return;
+    }
+    let alive = true;
+    let prevNotif: number | null = null;
+    let prevDm: number | null = null;
+    const poll = async () => {
+      if (Platform.OS === 'web' && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      try {
+        const [n, m] = await Promise.all([
+          api.get<{ unreadCount?: number }>('/api/notifications?size=1'),
+          api.get<{ count?: number }>('/api/messages/unread-count'),
+        ]);
+        if (!alive) return;
+        const nc = n?.unreadCount ?? 0;
+        const mc = m?.count ?? 0;
+        if (prevNotif != null && nc > prevNotif) playCue('dynamic');
+        if (prevDm != null && mc > prevDm) playCue('message');
+        prevNotif = nc;
+        prevDm = mc;
+        setUnreadCount(nc);
+        setDmUnreadCount(mc);
+      } catch {
+        // 静默忽略网络抖动
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 20000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [userId]);
 
   /**
    * Web：中列是独立滚动容器（RNW 的列表内部 div），滚轮落在左右两侧空白处时页面不会动。
@@ -114,7 +158,13 @@ export default function RootLayout() {
   const isMessages = pathname.startsWith('/messages') || pathname.startsWith('/notifications');
   const isPostDetail = pathname.startsWith('/post/');
   // 个人主页 / 他人主页 / 插件库 / 发现页 / 作品页 / 歌词详情页 / 消息页不放通用右栏，给各自专属布局留出完整画布
-  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/') || isPlugins || isDiscover || isTracks || isTrackDetail || isMessages;
+  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/') || pathname.startsWith('/settings') || isPlugins || isDiscover || isTracks || isTrackDetail || isMessages;
+  const railVisible = xl && !bare && !hideRail;
+  // 右栏首次展示后保持挂载，切去 /discover 再回 /home 只切换显隐，避免重建与重复请求
+  const [railMounted, setRailMounted] = useState(railVisible);
+  useEffect(() => {
+    if (railVisible && !railMounted) setRailMounted(true);
+  }, [railVisible, railMounted]);
 
   // 没登录只能待在登录相关页；已登录就不用再进这些页（引导页需要登录，不受这条限制）
   if (userId == null && !authPage) {
@@ -127,7 +177,6 @@ export default function RootLayout() {
   /**
    * 中列相对视口尽量居中，同时为中列与右栏之间保留最小呼吸间距（避免 1120–1280 窄桌面上中列贴死右栏）。
    */
-  const railVisible = xl && !bare && !hideRail;
   const centerMax = isDiscover
     ? exploreMaxWidth
     : isPlugins || isTracks || isTrackDetail || isMessages
@@ -193,11 +242,16 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
                 <Stack.Screen name="track/[id]" options={{ headerShown: false }} />
+                <Stack.Screen name="settings" options={{ headerShown: false }} />
               </Stack>
             </View>
           </View>
 
-          {railVisible ? <RightRail /> : null}
+          {xl && !bare && railMounted ? (
+            <View style={{ display: railVisible ? 'flex' : 'none' }}>
+              <RightRail />
+            </View>
+          ) : null}
         </View>
         {!bare ? <MiniPlayer /> : null}
         <ComposerDialog />

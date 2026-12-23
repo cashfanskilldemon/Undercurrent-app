@@ -41,7 +41,7 @@ export function Chips({
 }
 
 const styles = StyleSheet.create({
-  wrap: { flexGrow: 0 },
+  wrap: { flexGrow: 0, flexShrink: 0, minHeight: 32 + space.md * 2 },
   row: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   pill: {
     height: 32,

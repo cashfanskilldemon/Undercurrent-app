@@ -5,6 +5,7 @@ import {
   FilePlus2,
   Image as ImageIcon,
   List,
+  Lock,
   MapPin,
   MoreHorizontal,
   Music2,
@@ -13,9 +14,11 @@ import {
   Sparkles,
   X,
 } from 'lucide-react-native';
-import { createElement, useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image as RNImage,
   Modal,
   Platform,
@@ -28,6 +31,7 @@ import {
 } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
+import { UploadTrackModal } from '@/components/upload-track-modal';
 import {
   ImagePicker,
   MusicPicker,
@@ -44,16 +48,40 @@ import { bumpRefresh } from '@/lib/refresh';
 import { useSession } from '@/lib/session';
 import type { PostItem, Sticker, TrackBrief, UserProfile } from '@/lib/types';
 import { useResource } from '@/lib/use-paged';
-import type { CreatePostPayload, CreateTrackPayload, Meta, ReplyScope } from '@/lib/types';
+import type { CreatePostPayload, CreateTrackPayload, Meta } from '@/lib/types';
+
+type VisibilityOption = 'public' | 'followers' | 'mutual' | 'private';
+type ReplyOption = 'anyone' | 'followers' | 'mutual' | 'closed';
 
 const MAX_BODY = 280;
 const COVERS = [null, 'cover-1.png', 'cover-2.png', 'cover-3.png', 'cover-4.png', 'cover-5.png', 'cover-6.png'];
-const REPLY_SCOPES: { key: ReplyScope; label: string }[] = [
-  { key: 'anyone', label: '任何人' },
-  { key: 'followers', label: '你的粉丝' },
-  { key: 'following', label: '你关注的主页' },
-  { key: 'mentioned', label: '你提及的主页' },
+const VIS_OPTIONS: { key: VisibilityOption; label: string }[] = [
+  { key: 'public', label: '公开' },
+  { key: 'followers', label: '粉丝' },
+  { key: 'mutual', label: '互关' },
+  { key: 'private', label: '私密' },
 ];
+const REPLY_OPTIONS: { key: ReplyOption; label: string }[] = [
+  { key: 'anyone', label: '所有人' },
+  { key: 'followers', label: '你的粉丝' },
+  { key: 'mutual', label: '互关好友' },
+  { key: 'closed', label: '关闭评论' },
+];
+
+function allowedReplyOptions(vis: VisibilityOption) {
+  if (vis === 'private') return [];
+  if (vis === 'mutual') return REPLY_OPTIONS.filter((o) => o.key === 'mutual' || o.key === 'closed');
+  if (vis === 'followers') return REPLY_OPTIONS.filter((o) => o.key !== 'anyone');
+  return REPLY_OPTIONS;
+}
+
+function scopeSummary(vis: VisibilityOption, opt: ReplyOption) {
+  if (vis === 'private') return '仅自己可见';
+  const visLabel = vis === 'public' ? '公开' : vis === 'followers' ? '粉丝' : '互关';
+  const replyLabel = opt === 'anyone' ? '所有人' : opt === 'followers' ? '粉丝' : opt === 'mutual' ? '互关' : '关评';
+  if (vis !== 'public' && opt === vis) return `${visLabel}可见`;
+  return `${visLabel} · ${replyLabel}`;
+}
 
 function pad2(n: number) {
   return String(n).padStart(2, '0');
@@ -106,16 +134,67 @@ export function ComposerDialog() {
   const [showMore, setShowMore] = useState(false);
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [showChannelRow, setShowChannelRow] = useState(false);
-  const [replyScope, setReplyScope] = useState<ReplyScope>('anyone');
-  const [allowReplies, setAllowReplies] = useState(true);
+  const [visibility, setVisibility] = useState<VisibilityOption>('public');
+  const [replyOption, setReplyOption] = useState<ReplyOption>('anyone');
+  const [optionsMounted, setOptionsMounted] = useState(false);
+  const [replySectionH, setReplySectionH] = useState<number | undefined>(undefined);
+  const optionsMountedRef = useRef(false);
+  optionsMountedRef.current = optionsMounted;
+  const optionsAnim = useRef(new Animated.Value(0)).current;
+  const reduceMotion =
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const [aiLabel, setAiLabel] = useState(false);
   const [scheduledAt, setScheduledAt] = useState<string | null>(null);
   const [inputH, setInputH] = useState(34);
 
   const optionsPopoverRef = useRef<any>(null);
   const optionsBtnRef = useRef<any>(null);
+  const replyInnerRef = useRef<any>(null);
   const morePopoverRef = useRef<any>(null);
   const moreBtnRef = useRef<any>(null);
+
+  // 同步测量下方回复区真实高度，切换 公开/粉丝/互关/私密 时避免异步 onLayout 滞后
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || !optionsMounted) return;
+    const el = replyInnerRef.current as HTMLElement | null;
+    if (!el || typeof el.scrollHeight !== 'number') return;
+    const h = Math.ceil(el.scrollHeight);
+    if (h > 0) setReplySectionH((prev) => (prev === h ? prev : h));
+  }, [optionsMounted, visibility]);
+
+  // 左下角浮层弹入/收起动画（从触发按钮锚点放大回弹；尊重系统减少动态效果）
+  useEffect(() => {
+    if (!open) {
+      optionsAnim.stopAnimation();
+      optionsAnim.setValue(0);
+      setOptionsMounted(false);
+      setReplySectionH(undefined);
+      return;
+    }
+    optionsAnim.stopAnimation();
+    if (showOptions) {
+      setOptionsMounted(true);
+      if (reduceMotion) {
+        Animated.timing(optionsAnim, { toValue: 1, duration: 100, useNativeDriver: true }).start();
+      } else {
+        Animated.spring(optionsAnim, { toValue: 1, speed: 26, bounciness: 6, useNativeDriver: true }).start();
+      }
+    } else if (optionsMountedRef.current) {
+      Animated.timing(optionsAnim, {
+        toValue: 0,
+        duration: reduceMotion ? 90 : 130,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) {
+          setOptionsMounted(false);
+          setReplySectionH(undefined);
+        }
+      });
+    }
+  }, [open, showOptions, optionsAnim, reduceMotion]);
 
   // 点击浮层以外的任何区域（含发帖弹窗内部输入框/空白区）立即收起浮层
   useEffect(() => {
@@ -134,14 +213,17 @@ export function ComposerDialog() {
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // 捕获阶段先吞掉 Esc，避免连带关掉外层 Modal
+      e.preventDefault();
+      e.stopPropagation();
       setShowOptions(false);
       setShowMore(false);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [open, showOptions, showMore]);
 
@@ -168,8 +250,8 @@ export function ComposerDialog() {
     setShowMore(false);
     setShowSchedulePicker(false);
     setShowChannelRow(false);
-    setReplyScope('anyone');
-    setAllowReplies(true);
+    setVisibility('public');
+    setReplyOption('anyone');
     setAiLabel(false);
     setScheduledAt(null);
     setInputH(34);
@@ -197,10 +279,11 @@ export function ComposerDialog() {
         musicTrackId: music?.id,
         place: place ?? undefined,
         poll: poll ?? undefined,
+        visibility,
         aiLabel: aiLabel || undefined,
         scheduledAt: scheduledAt ?? undefined,
-        commentsDisabled: !allowReplies || undefined,
-        replyScope,
+        commentsDisabled: visibility !== 'private' && replyOption === 'closed' ? true : undefined,
+        replyScope: visibility === 'private' || replyOption === 'closed' ? 'anyone' : replyOption,
       };
       await api.post('/api/posts', payload);
       bumpRefresh();
@@ -228,14 +311,14 @@ export function ComposerDialog() {
         musicTrackId: music?.id,
         place: extra?.place ?? place ?? undefined,
         poll: poll ?? undefined,
-        visibility: extra?.visibility,
+        visibility,
         collaborators: extra?.collaborators?.length ? extra.collaborators : undefined,
         hiddenFrom: extra?.hiddenFrom?.length ? extra.hiddenFrom : undefined,
         aiLabel: extra?.aiLabel ?? (aiLabel || undefined),
         scheduledAt: extra?.scheduledAt ?? (scheduledAt ?? undefined),
         hideCounts: extra?.hideCounts,
-        commentsDisabled: extra?.commentsDisabled ?? (!allowReplies || undefined),
-        replyScope,
+        commentsDisabled: visibility !== 'private' && replyOption === 'closed' ? true : undefined,
+        replyScope: visibility === 'private' || replyOption === 'closed' ? 'anyone' : replyOption,
       };
       await api.post('/api/posts', payload);
       bumpRefresh();
@@ -276,8 +359,33 @@ export function ComposerDialog() {
   const channels = (meta.data?.channels ?? []).map((c) => c.name).filter((n) => n !== '全部');
   const genres = meta.data?.genres ?? [];
 
+  if (open && mode === 'upload') {
+    return (
+      <UploadTrackModal
+        visible
+        genres={genres}
+        onClose={closeComposer}
+        onCreated={() => {
+          bumpRefresh();
+          closeComposer();
+        }}
+      />
+    );
+  }
+
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={closeComposer}>
+    <Modal
+      visible={open}
+      transparent
+      animationType="fade"
+      onRequestClose={() => {
+        if (showOptions || showMore) {
+          setShowOptions(false);
+          setShowMore(false);
+        } else {
+          closeComposer();
+        }
+      }}>
       <View style={styles.overlay}>
         <Pressable
           style={StyleSheet.absoluteFill}
@@ -510,39 +618,86 @@ export function ComposerDialog() {
                 {error ? <Text style={styles.error}>{error}</Text> : null}
               </ScrollView>
 
-              {/* 左下角 帖子选项 浮层（谁能回复和引用 / 允许回复评论） */}
-              {showOptions ? (
-                <View ref={optionsPopoverRef} testID="composer-options-popover" style={styles.optionsPopover}>
-                  <Text style={styles.popSectionTitle}>谁能回复和引用</Text>
-                  {REPLY_SCOPES.map((s) => {
-                    const active = replyScope === s.key;
-                    return (
-                      <Pressable
-                        key={s.key}
-                        onPress={() => {
-                          setReplyScope(s.key);
-                          setShowOptions(false);
-                        }}
-                        style={({ pressed }) => [styles.popRow, pressed && styles.popRowPressed]}>
-                        <Text style={styles.popRowText}>{s.label}</Text>
-                        {active ? <Check size={16} color={colors.strong} strokeWidth={2.4} /> : null}
-                      </Pressable>
-                    );
-                  })}
-                  <View style={styles.popDivider} />
-                  <Pressable
-                    testID="composer-allow-replies-toggle"
-                    onPress={() => setAllowReplies((v) => !v)}
-                    style={({ pressed }) => [styles.popRow, pressed && styles.popRowPressed]}>
-                    <Text style={styles.popRowText}>允许回复评论</Text>
-                    <View style={[styles.popSwitch, allowReplies && styles.popSwitchOn]}>
-                      <View style={[styles.popSwitchThumb, allowReplies && styles.popSwitchThumbOn]} />
+              {/* 左下角 可见范围 + 回复权限 浮层（弹层缩放淡入 + 高度过渡） */}
+              {optionsMounted ? (
+                <Animated.View
+                  pointerEvents={showOptions ? 'auto' : 'none'}
+                  style={[
+                    styles.optionsPopoverWrap,
+                    {
+                      opacity: optionsAnim,
+                      transform: reduceMotion
+                        ? undefined
+                        : [
+                            { translateY: optionsAnim.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+                            { scale: optionsAnim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
+                          ],
+                    },
+                  ]}>
+                  <View ref={optionsPopoverRef} testID="composer-options-popover" style={styles.optionsPopover}>
+                    <Text style={styles.popSectionTitle}>谁能看</Text>
+                    <View style={styles.visRow}>
+                      {VIS_OPTIONS.map((v) => {
+                        const active = visibility === v.key;
+                        return (
+                          <Pressable
+                            key={v.key}
+                            testID={`composer-vis-option-${v.key}`}
+                            onPress={() => {
+                              const nextAllowed = allowedReplyOptions(v.key);
+                              setVisibility(v.key);
+                              if (nextAllowed.length && !nextAllowed.some((o) => o.key === replyOption)) {
+                                setReplyOption(nextAllowed[0].key);
+                              }
+                            }}
+                            style={({ pressed }) => [
+                              styles.visPill,
+                              active && styles.visPillActive,
+                              pressed && styles.pillPressed,
+                            ]}>
+                            <Text style={[styles.visPillText, active && styles.visPillTextActive]}>{v.label}</Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
-                  </Pressable>
-                </View>
+                    <View style={styles.popDivider} />
+                    <View
+                      style={[
+                        styles.replyAnimWrap,
+                        !reduceMotion && Platform.OS === 'web' && styles.replyAnimTransition,
+                        replySectionH != null ? { height: replySectionH } : null,
+                      ]}>
+                      <View ref={replyInnerRef}>
+                        {visibility === 'private' ? (
+                          <Text style={styles.popHint}>仅自己可见，他人无法查看或回复</Text>
+                        ) : (
+                          <>
+                            <Text style={styles.popSectionTitle}>谁能回复和引用</Text>
+                            {allowedReplyOptions(visibility).map((s) => {
+                              const active = replyOption === s.key;
+                              return (
+                                <Pressable
+                                  key={s.key}
+                                  testID={`composer-reply-option-${s.key}`}
+                                  onPress={() => {
+                                    setReplyOption(s.key);
+                                    setShowOptions(false);
+                                  }}
+                                  style={({ pressed }) => [styles.popRow, pressed && styles.popRowPressed]}>
+                                  <Text style={styles.popRowText}>{s.label}</Text>
+                                  {active ? <Check size={16} color={colors.strong} strokeWidth={2.4} /> : null}
+                                </Pressable>
+                              );
+                            })}
+                          </>
+                        )}
+                      </View>
+                    </View>
+                  </View>
+                </Animated.View>
               ) : null}
 
-              {/* 底栏：左侧「帖子选项」，右侧字数与「发布」按钮 */}
+              {/* 底栏：左侧动态摘要（可见范围 + 回复权限），右侧字数与「发布」按钮 */}
               <View style={styles.footer}>
                 <Pressable
                   ref={optionsBtnRef}
@@ -552,10 +707,14 @@ export function ComposerDialog() {
                     setShowOptions((v) => !v);
                   }}
                   hitSlop={6}
-                  style={styles.optionsTrigger}>
-                  <SlidersHorizontal size={15} color={showOptions ? colors.strong : colors.mutedForeground} strokeWidth={1.9} />
+                  style={({ pressed }) => [styles.optionsTrigger, pressed && styles.triggerPressed]}>
+                  {visibility === 'private' ? (
+                    <Lock size={14} color={showOptions ? colors.strong : colors.mutedForeground} strokeWidth={1.9} />
+                  ) : (
+                    <SlidersHorizontal size={15} color={showOptions ? colors.strong : colors.mutedForeground} strokeWidth={1.9} />
+                  )}
                   <Text style={[styles.optionsTriggerText, showOptions && styles.optionsTriggerTextActive]}>
-                    帖子选项
+                    {scopeSummary(visibility, replyOption)}
                   </Text>
                 </Pressable>
 
@@ -781,7 +940,16 @@ const styles = StyleSheet.create({
   },
   footerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   footerHint: { fontSize: 12.5, color: colors.mutedForeground },
-  optionsTrigger: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 6 },
+  optionsTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 6,
+    ...(Platform.OS === 'web'
+      ? ({ userSelect: 'none', cursor: 'pointer', transition: 'transform 120ms ease-out, opacity 120ms ease-out' } as any)
+      : null),
+  },
+  triggerPressed: { opacity: 0.75, transform: [{ scale: 0.97 }] },
   optionsTriggerText: { fontSize: 14, fontWeight: '500', color: colors.mutedForeground },
   optionsTriggerTextActive: { color: colors.strong },
   submit: {
@@ -797,19 +965,32 @@ const styles = StyleSheet.create({
   submitText: { fontSize: 14, fontWeight: '700', color: colors.primaryForeground },
   submitTextDisabled: { color: colors.mutedForeground },
 
-  /* 浮层菜单（帖子选项 / 右上角 •••） */
-  optionsPopover: {
+  /* 浮层菜单（回复权限 / 右上角 •••） */
+  optionsPopoverWrap: {
     position: 'absolute',
     left: 16,
     bottom: 58,
+    zIndex: 80,
+    ...(Platform.OS === 'web' ? ({ transformOrigin: 'bottom left' } as any) : null),
+  },
+  optionsPopover: {
     width: 272,
     backgroundColor: colors.menuBg,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.menuBorder,
     paddingVertical: 8,
-    zIndex: 80,
     ...(Platform.OS === 'web' ? ({ boxShadow: '0 10px 30px rgba(0,0,0,0.22)' } as any) : null),
+  },
+  replyAnimWrap: { overflow: 'hidden' },
+  replyAnimTransition: {
+    ...(Platform.OS === 'web'
+      ? ({
+          contain: 'layout paint',
+          willChange: 'height',
+          transition: 'height 240ms cubic-bezier(0.2, 0.9, 0.25, 1)',
+        } as any)
+      : null),
   },
   morePopover: {
     position: 'absolute',
@@ -839,20 +1020,28 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
     paddingHorizontal: 16,
+    ...(Platform.OS === 'web' ? ({ userSelect: 'none', cursor: 'pointer' } as any) : null),
   },
   popRowPressed: { backgroundColor: colors.menuPressed },
   popRowText: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.foreground },
   popDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.menuDivider, marginVertical: 4 },
-  popSwitch: {
-    width: 36,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: colors.switchTrack,
+  visRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingTop: 4, paddingBottom: 8 },
+  visPill: {
+    flex: 1,
+    height: 30,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    ...(Platform.OS === 'web'
+      ? ({ userSelect: 'none', cursor: 'pointer', transition: 'background-color 140ms ease, border-color 140ms ease, transform 120ms ease-out' } as any)
+      : null),
   },
-  popSwitchOn: { backgroundColor: colors.primary },
-  popSwitchThumb: { width: 16, height: 16, borderRadius: 8, backgroundColor: colors.switchThumb },
-  popSwitchThumbOn: { alignSelf: 'flex-end' },
+  pillPressed: { transform: [{ scale: 0.96 }] },
+  visPillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  visPillText: { fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground },
+  visPillTextActive: { color: colors.primaryForeground },
+  popHint: { fontSize: 12.5, color: colors.mutedForeground, paddingHorizontal: 16, paddingVertical: 10 },
   popTagsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 14, paddingTop: 4, paddingBottom: 6 },
 });

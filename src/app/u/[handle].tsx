@@ -7,10 +7,11 @@ import {
   LayoutGrid,
   Link2,
   MessageCircle,
+  MoreHorizontal,
   Play,
   Send,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -30,11 +31,14 @@ import { Avatar } from '@/components/avatar';
 import { ErrorView } from '@/components/feedback';
 import { FollowListSheet } from '@/components/follow-list';
 import { HighlightCircle } from '@/components/highlight-circle';
+import { confirmDanger, ReportModal, useDismiss } from '@/components/moderation-modals';
 import { PostGridTile } from '@/components/post-grid';
 import { StoryViewerModal } from '@/components/story-viewer';
 import { colors, hueColor, hueText, space } from '@/constants/theme';
 import { API_BASE, api } from '@/lib/api';
 import { assetUrl, formatCount } from '@/lib/format';
+import { bumpRefresh } from '@/lib/refresh';
+import { useSession } from '@/lib/session';
 import type { Paged, PostItem, StoryItem, TrackItem, UserProfile } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 import { useResource } from '@/lib/use-paged';
@@ -138,14 +142,21 @@ export default function UserProfileScreen() {
   const profile = useResource<UserProfile>(handle ? `/api/users/by-handle/${handle}` : null, { refreshOnBump: true });
   const uid = profile.data?.id;
   const feed = useResource<Paged<PostItem>>(uid ? `/api/posts?author=${uid}&size=30` : null, { refreshOnBump: true });
-  const tracks = useResource<Paged<TrackItem>>(uid ? '/api/tracks?size=100' : null, { refreshOnBump: true });
+  const tracks = useResource<Paged<TrackItem>>(uid ? `/api/tracks?artistId=${uid}&size=50` : null, { refreshOnBump: true });
   const stories = useResource<StoryItem[]>(uid ? `/api/stories?userId=${uid}` : null, { refreshOnBump: true });
 
+  const { userId } = useSession();
   const [tab, setTab] = useState<UserTab>('posts');
   const [following, setFollowing] = useState<boolean | null>(null);
   const [followSheet, setFollowSheet] = useState<'followers' | 'following' | null>(null);
   const [storyViewer, setStoryViewer] = useState<StoryItem[] | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const menuRef = useRef<any>(null);
+  useDismiss(menuOpen, () => setMenuOpen(false), menuRef);
   const isFollowing = following ?? profile.data?.followed ?? false;
+  const isSelf = userId != null && uid === userId;
+  const isBlocked = Boolean(profile.data?.blocked);
 
   const toggle = async () => {
     if (!uid) return;
@@ -164,7 +175,7 @@ export default function UserProfileScreen() {
 
   const user = profile.data;
   const posts = feed.data?.list ?? [];
-  const userTracks = (tracks.data?.list ?? []).filter((t) => t.artist.id === uid);
+  const userTracks = tracks.data?.list ?? [];
   const userStories = stories.data ?? [];
   const groupMap = new Map<string, StoryItem[]>();
   for (const s of userStories) {
@@ -227,7 +238,7 @@ export default function UserProfileScreen() {
           item.kind === 'spacer' ? (
             <View style={styles.tileSpacer} />
           ) : item.kind === 'track' ? (
-            <TrackGridTile track={item.track} index={index} onPress={() => router.push('/tracks')} />
+            <TrackGridTile track={item.track} index={index} onPress={() => router.push(`/track/${item.track.id}`)} />
           ) : (
             <PostGridTile
               post={item.post}
@@ -285,25 +296,79 @@ export default function UserProfileScreen() {
                 </View>
               </View>
 
-              <View style={styles.actions}>
-                <Pressable
-                  onPress={toggle}
-                  style={({ pressed }) => [
-                    styles.actionBtn,
-                    !isFollowing && styles.actionBtnMain,
-                    pressed && styles.pressed,
-                  ]}>
-                  <Text style={[styles.actionText, !isFollowing && styles.actionTextMain]}>
-                    {isFollowing ? '已关注' : '关注'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => router.push(`/messages?to=${encodeURIComponent(user?.handle ?? handle)}` as any)}
-                  style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
-                  <Send size={15} color={colors.foreground} strokeWidth={1.9} />
-                  <Text style={styles.actionText}>发消息</Text>
-                </Pressable>
+              <View style={[styles.actions, menuOpen && { zIndex: 50, position: 'relative' }]}>
+                {isBlocked ? (
+                  <Pressable
+                    onPress={async () => {
+                      if (!uid) return;
+                      await api.delete(`/api/users/${uid}/block`);
+                      bumpRefresh();
+                      profile.reload(true);
+                    }}
+                    style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
+                    <Text style={styles.actionText}>已拉黑 · 解除拉黑</Text>
+                  </Pressable>
+                ) : (
+                  <>
+                    <Pressable
+                      onPress={toggle}
+                      style={({ pressed }) => [
+                        styles.actionBtn,
+                        !isFollowing && styles.actionBtnMain,
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text style={[styles.actionText, !isFollowing && styles.actionTextMain]}>
+                        {isFollowing ? '已关注' : '关注'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => router.push(`/messages?to=${encodeURIComponent(user?.handle ?? handle)}` as any)}
+                      style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
+                      <Send size={15} color={colors.foreground} strokeWidth={1.9} />
+                      <Text style={styles.actionText}>发消息</Text>
+                    </Pressable>
+                  </>
+                )}
+                {!isSelf && uid ? (
+                  <View ref={menuRef} style={{ position: 'relative', zIndex: 50 }}>
+                    <Pressable
+                      onPress={() => setMenuOpen((v) => !v)}
+                      accessibilityLabel="更多操作"
+                      style={[styles.actionBtn, { flexGrow: 0, width: 42, paddingHorizontal: 0 }]}>
+                      <MoreHorizontal size={18} color={colors.foreground} />
+                    </Pressable>
+                    {menuOpen ? (
+                      <View style={{ position: 'absolute', top: 44, right: 0, zIndex: 40, minWidth: 140, paddingVertical: 4, borderRadius: 12, backgroundColor: colors.menuBg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.menuBorder }}>
+                        <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setReportOpen(true); }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>举报用户</Text>
+                        </Pressable>
+                        <Pressable
+                          style={{ paddingHorizontal: 14, paddingVertical: 9 }}
+                          onPress={() => {
+                            setMenuOpen(false);
+                            if (isBlocked) {
+                              void api.delete(`/api/users/${uid}/block`).then(() => { bumpRefresh(); profile.reload(true); });
+                            } else {
+                              confirmDanger('拉黑用户', `拉黑 @${user?.handle ?? handle} 后，双方将互相不可见且解除关注。`, async () => {
+                                await api.post(`/api/users/${uid}/block`);
+                                setFollowing(false);
+                                bumpRefresh();
+                                profile.reload(true);
+                              });
+                            }
+                          }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>
+                            {isBlocked ? '取消拉黑' : '拉黑用户'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
+              {uid ? (
+                <ReportModal visible={reportOpen} targetType="user" targetId={uid} label="用户" onClose={() => setReportOpen(false)} />
+              ) : null}
 
               {storyGroups.length > 0 ? (
                 <ScrollView
