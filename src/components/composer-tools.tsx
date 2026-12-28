@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, ChevronUp, Crop, Image as ImageIcon, MapPin, Music2, Play, Plus, Search, Smile, Upload, UserPlus, X, ZoomIn } from 'lucide-react-native';
-import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createElement, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image as RNImage, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
@@ -43,7 +43,7 @@ const RATIOS: { label: string; value: number | null }[] = [
 
 /** 通用弹壳：默认底部抽屉；center=true 时居中大面板（图片上传用）。
  *  boxStyle：面板容器的动画样式（发布页从右滑入用）；modalAnim：Modal 自带动画，默认 fade */
-function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, topOffset, onBack, right, boxStyle, webBoxStyle, headStyle, titleWebStyle, modalAnim = 'fade' }: SheetProps & {
+function Sheet({ title, onClose, children, center = false, narrow = false, wide = false, topOffset, onBack, right, boxStyle, webBoxStyle, headStyle, titleWebStyle, modalAnim = 'fade', subAnimated = false, closing = false }: SheetProps & {
   title: string;
   children: React.ReactNode;
   center?: boolean;
@@ -61,8 +61,13 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   /** Web 专用：标题外层原生 div style（transform 平移，展开时从 720 布局移到 1060 布局） */
   titleWebStyle?: any;
   modalAnim?: 'none' | 'fade';
+  /** 二级弹层：挂 data-testid 让 CSS 合成层动画接管进出（避免 RN Modal 硬切卡顿） */
+  subAnimated?: boolean;
+  closing?: boolean;
 }) {
   const titleNode = <Text style={s.title}>{title}</Text>;
+  const backdropTestID = subAnimated ? (closing ? 'uc-sub-sheet-backdrop-closing' : 'uc-sub-sheet-backdrop') : undefined;
+  const panelTestID = subAnimated ? (closing ? 'uc-sub-sheet-closing' : 'uc-sub-sheet') : undefined;
   const head = (
     <View style={[s.head, headStyle]}>
       <Pressable onPress={onBack ?? onClose} hitSlop={8}><ArrowLeft size={20} color={colors.foreground} strokeWidth={2} /></Pressable>
@@ -75,7 +80,7 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
   return (
     <Modal transparent animationType={modalAnim} onRequestClose={onClose}>
         <View style={[s.overlay, center && s.overlayCenter, topOffset != null && { justifyContent: 'flex-start', paddingTop: topOffset }]}>
-          <Pressable style={s.backdrop} onPress={onClose} />
+          <Pressable style={s.backdrop} testID={backdropTestID} onPress={onClose} />
           {Platform.OS === 'web' && webBoxStyle
             ? createElement('div', {
                 style: {
@@ -84,7 +89,7 @@ function Sheet({ title, onClose, children, center = false, narrow = false, wide 
                 },
               }, head, children)
             : (
-              <Animated.View style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide, boxStyle]}>
+              <Animated.View testID={panelTestID} style={[s.sheet, center && s.sheetCenter, narrow && s.sheetNarrow, wide && s.sheetWide, boxStyle]}>
                 {head}
                 {children}
               </Animated.View>
@@ -242,9 +247,27 @@ function ZoomSlider({ value, onChange }: { value: number; onChange: (v: number) 
 }
 
 /* ---------------- 1. 图片上传面板：拖拽区 + 从电脑中选择（多图 + 排序 + 发布栏） ---------------- */
-export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
+type CollabItem = { id: number; name: string; hue: number; avatar?: string | null };
+
+const ImagePickerCore = memo(function ImagePickerCore({
+  onPick, onClose, profile,
+  place, setPlace, collaborators, setCollaborators, hiddenFrom, setHiddenFrom,
+  placeOpen, setPlaceOpen, collabOpen, setCollabOpen, hiddenOpen, setHiddenOpen,
+}: SheetProps & {
   onPick: (paths: string[], caption: string, extra?: PublishExtras) => void;
   profile?: { name: string; hue: number; avatar?: string | null } | null;
+  place: string | null;
+  setPlace: (v: string | null) => void;
+  collaborators: CollabItem[];
+  setCollaborators: (v: CollabItem[]) => void;
+  hiddenFrom: CollabItem[];
+  setHiddenFrom: (v: CollabItem[]) => void;
+  placeOpen: boolean;
+  setPlaceOpen: (v: boolean) => void;
+  collabOpen: boolean;
+  setCollabOpen: (v: boolean) => void;
+  hiddenOpen: boolean;
+  setHiddenOpen: (v: boolean) => void;
 }) {
   /**
    * 所有图片的有序数组（顺序即发帖顺序，不因选图而变）。
@@ -268,16 +291,10 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
   const [caption, setCaption] = useState('');
   /* 发布栏设置项 */
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [placeOpen, setPlaceOpen] = useState(false);
-  const [place, setPlace] = useState<string | null>(null);
-  const [collabOpen, setCollabOpen] = useState(false);
-  const [collaborators, setCollaborators] = useState<{ id: number; name: string; hue: number; avatar?: string | null }[]>([]);
   const [aiLabel, setAiLabel] = useState(false);
   const [scheduleOn, setScheduleOn] = useState(false);
   const [scheduledAt, setScheduledAt] = useState('');
   const [showShare, setShowShare] = useState(true);
-  const [hiddenOpen, setHiddenOpen] = useState(false);
-  const [hiddenFrom, setHiddenFrom] = useState<{ id: number; name: string; hue: number; avatar?: string | null }[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [hideCounts, setHideCounts] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1282,7 +1299,37 @@ export function ImagePicker({ onPick, onClose, profile }: SheetProps & {
         ) : null}
       </View>
       </Sheet>
-      {/* 发布栏二级弹层：地点 / 合作者 / 不可见名单 */}
+    </>
+  );
+});
+
+/**
+ * 外壳只持有二级弹层（地点 / 合作者 / 不可见名单）的开关与选中值。
+ * 点「添加合作者」时只有本壳重渲染，memo 化的 ImagePickerCore（大图预览/裁剪/发布栏）完全不动，
+ * 消除展开瞬间的卡顿；二级弹层自身由 CSS 合成层动画接管进出。
+ */
+export function ImagePicker(props: SheetProps & {
+  onPick: (paths: string[], caption: string, extra?: PublishExtras) => void;
+  profile?: { name: string; hue: number; avatar?: string | null } | null;
+}) {
+  const [place, setPlace] = useState<string | null>(null);
+  const [collaborators, setCollaborators] = useState<CollabItem[]>([]);
+  const [hiddenFrom, setHiddenFrom] = useState<CollabItem[]>([]);
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [collabOpen, setCollabOpen] = useState(false);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+
+  return (
+    <>
+      <ImagePickerCore
+        {...props}
+        place={place} setPlace={setPlace}
+        collaborators={collaborators} setCollaborators={setCollaborators}
+        hiddenFrom={hiddenFrom} setHiddenFrom={setHiddenFrom}
+        placeOpen={placeOpen} setPlaceOpen={setPlaceOpen}
+        collabOpen={collabOpen} setCollabOpen={setCollabOpen}
+        hiddenOpen={hiddenOpen} setHiddenOpen={setHiddenOpen}
+      />
       {placeOpen ? (
         <PlacePicker
           value={place}
@@ -1628,18 +1675,32 @@ function UserPickerSheet({ title, value, onChange, onClose }: SheetProps & {
 }) {
   const [q, setQ] = useState('');
   const [list, setList] = useState<UserProfile[]>([]);
+  const [loading, setLoading] = useState(true);
   const [sel, setSel] = useState(value);
+  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    const timer = setTimeout(() => {
+    const load = () => {
+      setLoading(true);
       // 合作者 / 不可见名单：最近聊天优先，其次我关注的人，再按粉丝数
       api.get<UserProfile[]>('/api/users/collaborators', { q, limit: 24 })
         .then((r) => { if (alive) setList(Array.isArray(r) ? r : []); })
-        .catch(() => { if (alive) setList([]); });
-    }, 200);
-    return () => { alive = false; clearTimeout(timer); };
+        .catch(() => { if (alive) setList([]); })
+        .finally(() => { if (alive) setLoading(false); });
+    };
+    /* 首次打开（q 为空）立刻请求，不白等 200ms 才出列表；只有输入搜索关键字才防抖 */
+    const timer = q ? setTimeout(load, 200) : null;
+    if (!timer) load();
+    return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [q]);
+
+  /* 进出动画：先播 180ms 收起，再真正卸载，避免硬切 */
+  const closeWith = (commit?: () => void) => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(() => { commit?.(); onClose(); }, 180);
+  };
 
   const toggle = (u: UserProfile) => {
     setSel((prev) => (
@@ -1652,10 +1713,13 @@ function UserPickerSheet({ title, value, onChange, onClose }: SheetProps & {
   return (
     <Sheet
       title={title}
-      onClose={onClose}
+      onClose={() => closeWith()}
       center
       narrow
-      right={<Pressable onPress={() => { onChange(sel); onClose(); }} hitSlop={8}><Text style={s.headAction}>完成</Text></Pressable>}>
+      subAnimated
+      closing={closing}
+      modalAnim="none"
+      right={<Pressable onPress={() => closeWith(() => onChange(sel))} hitSlop={8}><Text style={s.headAction}>完成</Text></Pressable>}>
       <View style={s.collabSearch}>
         <Search size={15} color={colors.mutedForeground} />
         <TextInput
@@ -1667,19 +1731,23 @@ function UserPickerSheet({ title, value, onChange, onClose }: SheetProps & {
         />
       </View>
       <ScrollView style={s.collabList} keyboardShouldPersistTaps="handled">
-        {list.map((u) => {
-          const on = sel.some((p) => p.id === u.id);
-          return (
-            <Pressable key={u.id} onPress={() => toggle(u)} style={s.collabRow}>
-              <Avatar name={u.name} hue={u.hue ?? 0} avatar={u.avatar} size={32} />
-              <Text style={s.collabName} numberOfLines={1}>{u.name}</Text>
-              <View style={[s.collabCheck, on && s.collabCheckOn]}>
-                {on ? <Check size={13} color={colors.background} strokeWidth={3} /> : null}
-              </View>
-            </Pressable>
-          );
-        })}
-        {!list.length ? <Text style={s.empty}>没有找到用户</Text> : null}
+        {loading ? (
+          <View style={s.collabLoading}><ActivityIndicator color={colors.mutedForeground} /></View>
+        ) : (
+          list.map((u) => {
+            const on = sel.some((p) => p.id === u.id);
+            return (
+              <Pressable key={u.id} onPress={() => toggle(u)} style={s.collabRow}>
+                <Avatar name={u.name} hue={u.hue ?? 0} avatar={u.avatar} size={32} />
+                <Text style={s.collabName} numberOfLines={1}>{u.name}</Text>
+                <View style={[s.collabCheck, on && s.collabCheckOn]}>
+                  {on ? <Check size={13} color={colors.background} strokeWidth={3} /> : null}
+                </View>
+              </Pressable>
+            );
+          })
+        )}
+        {!loading && !list.length ? <Text style={s.empty}>没有找到用户</Text> : null}
       </ScrollView>
     </Sheet>
   );
@@ -1776,6 +1844,7 @@ const s = StyleSheet.create({
   },
   collabInput: { flex: 1, color: colors.foreground, fontSize: 13.5, outlineStyle: 'none' as any },
   collabList: { maxHeight: 340, flexGrow: 0 },
+  collabLoading: { height: 160, alignItems: 'center', justifyContent: 'center' },
   collabRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 9 },
   collabName: { flex: 1, color: colors.foreground, fontSize: 14 },
   collabCheck: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
