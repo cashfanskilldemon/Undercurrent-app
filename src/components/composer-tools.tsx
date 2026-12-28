@@ -744,7 +744,7 @@ const ImagePickerCore = memo(function ImagePickerCore({
   /** 发布：把整组图和配文交回发帖框直接提交 */
   const publish = () => {
     if (!picked.length || busy) return;
-    if (!caption.trim()) { setError('请填写配文'); return; }
+    /* 有图/视频即可直接发布，配文可留空 */
     onPick(picked, caption.trim(), {
       place: place ?? undefined,
       collaborators: collaborators.map((c) => c.id),

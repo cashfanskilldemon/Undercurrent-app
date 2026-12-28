@@ -346,7 +346,7 @@ function PostBody({
       <EditPostModal visible={editOpen} post={post} onClose={() => setEditOpen(false)} onSaved={() => { bumpRefresh(); onReload(); }} />
       <ReportModal visible={reportOpen} targetType="post" targetId={post.id} label="帖子" onClose={() => setReportOpen(false)} />
 
-      <Text style={styles.bodyText}>{post.body}</Text>
+      {post.body ? <Text style={styles.bodyText}>{post.body}</Text> : null}
 
       {post.tags.length ? (
         <View style={styles.tags}>

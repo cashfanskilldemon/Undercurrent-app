@@ -178,9 +178,11 @@ export function PostCard({ post }: { post: PostItem }) {
           </View>
         </View>
 
-        <Text style={styles.body} numberOfLines={12}>
-          {localPost.body}
-        </Text>
+        {localPost.body ? (
+          <Text style={styles.body} numberOfLines={12}>
+            {localPost.body}
+          </Text>
+        ) : null}
 
         {localPost.tags.length ? (
           <View style={styles.tags}>
