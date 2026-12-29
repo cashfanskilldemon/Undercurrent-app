@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, BadgeCheck, Heart, Lock, MapPin, MoreHorizontal, Send, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, ArrowUp, BadgeCheck, Heart, Lock, MapPin, Trash2 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,9 +10,11 @@ import { EditPostModal } from '@/components/edit-modals';
 import { EmbeddedTrackCard } from '@/components/embedded-track-card';
 import { ErrorView } from '@/components/feedback';
 import { ForwardPostModal } from '@/components/forward-post-modal';
-import { confirmDanger, ReportModal, useDismiss } from '@/components/moderation-modals';
+import { ReportModal } from '@/components/moderation-modals';
 import { PollCard } from '@/components/poll-card';
 import { PostMedia } from '@/components/post-media';
+import { PostMenu } from '@/components/post-menu';
+import { SaveFolderPickerModal, showActionToast } from '@/components/save-folder-modal';
 import { colors, icon, radius, space, type } from '@/constants/theme';
 import { api } from '@/lib/api';
 import { formatCount, relativeTime } from '@/lib/format';
@@ -142,45 +144,53 @@ export default function PostDetailScreen() {
       ) : null}
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: space.xl }}>
+        contentContainerStyle={styles.scrollContent}>
         <PostBody post={data} onFocusReply={() => inputRef.current?.focus()} onReload={() => reload(true)} onDeleted={() => { bumpRefresh(); goBack(); }} />
 
-        <View style={styles.replyHead}>
-          <Text style={styles.replyHeadText}>{data.replies.length} 条回复</Text>
-        </View>
+        <View style={styles.repliesCard}>
+          <View style={styles.replyHead}>
+            <Text style={styles.replyHeadText}>{data.replies.length} 条回复</Text>
+          </View>
 
-        {data.replies.length ? (
-          topReplies.map((r) => (
-            <View key={r.id}>
-              <ReplyRow
-                reply={r}
-                mine={userId != null && r.author.id === userId}
-                onLike={() => toggleReplyLike(r.id)}
-                onReply={() => {
-                  setReplyTo({ id: r.id, name: r.author.name });
-                  inputRef.current?.focus();
-                }}
-                onDelete={() => removeReply(r.id)}
-              />
-              {(childMap.get(r.id) ?? []).map((child) => (
-                <ReplyRow
-                  key={child.id}
-                  reply={child}
-                  nested
-                  mine={userId != null && child.author.id === userId}
-                  onLike={() => toggleReplyLike(child.id)}
-                  onReply={() => {
-                    setReplyTo({ id: r.id, name: child.author.name });
-                    inputRef.current?.focus();
-                  }}
-                  onDelete={() => removeReply(child.id)}
-                />
-              ))}
-            </View>
-          ))
-        ) : (
-          <Text style={styles.empty}>{replyBlockedReason ?? '还没有回复，说点什么'}</Text>
-        )}
+          {data.replies.length ? (
+            topReplies.map((r, idx) => {
+              const children = childMap.get(r.id) ?? [];
+              const isLastGroup = idx === topReplies.length - 1;
+              return (
+                <View key={r.id}>
+                  <ReplyRow
+                    reply={r}
+                    mine={userId != null && r.author.id === userId}
+                    isLast={isLastGroup && children.length === 0}
+                    onLike={() => toggleReplyLike(r.id)}
+                    onReply={() => {
+                      setReplyTo({ id: r.id, name: r.author.name });
+                      inputRef.current?.focus();
+                    }}
+                    onDelete={() => removeReply(r.id)}
+                  />
+                  {children.map((child, ci) => (
+                    <ReplyRow
+                      key={child.id}
+                      reply={child}
+                      nested
+                      mine={userId != null && child.author.id === userId}
+                      isLast={isLastGroup && ci === children.length - 1}
+                      onLike={() => toggleReplyLike(child.id)}
+                      onReply={() => {
+                        setReplyTo({ id: r.id, name: child.author.name });
+                        inputRef.current?.focus();
+                      }}
+                      onDelete={() => removeReply(child.id)}
+                    />
+                  ))}
+                </View>
+              );
+            })
+          ) : (
+            <Text style={styles.empty}>{replyBlockedReason ?? '还没有回复，说点什么'}</Text>
+          )}
+        </View>
       </ScrollView>
 
       {replyErr ? <Text style={styles.replyErr}>{replyErr}</Text> : null}
@@ -195,41 +205,43 @@ export default function PostDetailScreen() {
 
       <View
         style={[
-          styles.composer,
-          { paddingBottom: Math.max(insets.bottom, 10), marginBottom: playingTrack ? 70 : 0 },
+          styles.composerWrap,
+          { paddingBottom: Math.max(insets.bottom, 12), marginBottom: playingTrack ? 70 : 0 },
         ]}>
-        {replyBlockedReason ? (
-          <Text style={styles.disabledTip}>{replyBlockedReason}</Text>
-        ) : (
-          <>
-            <TextInput
-              ref={inputRef}
-              testID="post-reply-input"
-              style={styles.input}
-              value={replyText}
-              onChangeText={(v) => {
-                setReplyText(v);
-                setReplyErr(null);
-              }}
-              placeholder="写回复…"
-              placeholderTextColor={colors.mutedForeground}
-              onSubmitEditing={sendReply}
-              returnKeyType="send"
-              maxLength={1000}
-            />
-            <Pressable
-              testID="post-reply-submit"
-              onPress={sendReply}
-              disabled={sending || !replyText.trim()}
-              style={[styles.send, (sending || !replyText.trim()) && styles.sendDisabled]}>
-              {sending ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <Send size={16} strokeWidth={2} color={colors.primaryForeground} />
-              )}
-            </Pressable>
-          </>
-        )}
+        <View style={styles.composer}>
+          {replyBlockedReason ? (
+            <Text style={styles.disabledTip}>{replyBlockedReason}</Text>
+          ) : (
+            <>
+              <TextInput
+                ref={inputRef}
+                testID="post-reply-input"
+                style={styles.input}
+                value={replyText}
+                onChangeText={(v) => {
+                  setReplyText(v);
+                  setReplyErr(null);
+                }}
+                placeholder="写回复…"
+                placeholderTextColor={colors.mutedForeground}
+                onSubmitEditing={sendReply}
+                returnKeyType="send"
+                maxLength={1000}
+              />
+              <Pressable
+                testID="post-reply-submit"
+                onPress={sendReply}
+                disabled={sending || !replyText.trim()}
+                style={[styles.send, (sending || !replyText.trim()) && styles.sendDisabled]}>
+                {sending ? (
+                  <ActivityIndicator size="small" color={colors.primaryForeground} />
+                ) : (
+                  <ArrowUp size={17} strokeWidth={2.4} color={colors.primaryForeground} />
+                )}
+              </Pressable>
+            </>
+          )}
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -254,12 +266,19 @@ function PostBody({
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const menuRef = useRef<any>(null);
-  useDismiss(menuOpen, () => setMenuOpen(false), menuRef);
+  const [folderOpen, setFolderOpen] = useState(false);
   const isMine = userId != null && post.author.id === userId;
   const track = post.attachment?.track;
   const hideNums = Boolean(post.hideCounts) && post.author.id !== userId;
   const openAuthor = () => router.push(`/u/${post.author.handle}`);
+
+  const handleActionSave = () => {
+    const wasSaved = saved;
+    toggleSave();
+    if (!wasSaved) {
+      showActionToast('已收藏到「收藏夹」', '更改分类', () => setFolderOpen(true));
+    }
+  };
 
   useEffect(() => {
     setReposts(post.reposts);
@@ -283,7 +302,7 @@ function PostBody({
   };
 
   return (
-    <View style={styles.body}>
+    <View style={[styles.postCard, menuOpen && styles.postCardMenuOpen]}>
       <View style={[styles.authorRow, menuOpen && { zIndex: 50, position: 'relative' }]}>
         <Pressable onPress={openAuthor} hitSlop={4}>
           <Avatar name={post.author.name} hue={post.author.hue} avatar={post.author.avatar} size={44} />
@@ -311,33 +330,18 @@ function PostBody({
                 <Text style={styles.aiTagText}>AI 生成</Text>
               </View>
             ) : null}
-            <View ref={menuRef} style={{ marginLeft: 'auto', position: 'relative', zIndex: 50 }}>
-              <Pressable hitSlop={8} onPress={() => setMenuOpen((v) => !v)} accessibilityLabel="更多操作">
-                <MoreHorizontal size={18} color={colors.mutedForeground} />
-              </Pressable>
-              {menuOpen ? (
-                <View style={{ position: 'absolute', top: 24, right: 0, zIndex: 40, minWidth: 148, paddingVertical: 4, borderRadius: 12, backgroundColor: colors.menuBg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.menuBorder }}>
-                  {isMine ? (
-                    <>
-                      <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setEditOpen(true); }}>
-                        <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>编辑帖子</Text>
-                      </Pressable>
-                      <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); confirmDanger('删除帖子', '删除后无法恢复，确定删除这条帖子？', async () => { await api.delete(`/api/posts/${post.id}`); onDeleted(); }); }}>
-                        <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>删除帖子</Text>
-                      </Pressable>
-                    </>
-                  ) : (
-                    <>
-                      <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setReportOpen(true); }}>
-                        <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>举报</Text>
-                      </Pressable>
-                      <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); confirmDanger('拉黑用户', `拉黑 @${post.author.handle} 后，双方将互相不可见。`, async () => { await api.post(`/api/users/${post.author.id}/block`); onDeleted(); }); }}>
-                        <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>拉黑 @{post.author.handle}</Text>
-                      </Pressable>
-                    </>
-                  )}
-                </View>
-              ) : null}
+            <View style={{ marginLeft: 'auto' }}>
+              <PostMenu
+                post={post}
+                isMine={isMine}
+                saved={saved}
+                onToggleSave={toggleSave}
+                onChooseFolder={() => setFolderOpen(true)}
+                onEdit={() => setEditOpen(true)}
+                onReport={() => setReportOpen(true)}
+                onAfterDeleteOrBlock={onDeleted}
+                onOpenChange={setMenuOpen}
+              />
             </View>
           </View>
         </View>
@@ -380,29 +384,29 @@ function PostBody({
 
       {track ? <EmbeddedTrackCard track={track} artist={post.author} /> : null}
 
-      <View style={styles.stats}>
-        <Text style={styles.meta}>
-          {hideNums ? post.channel : `${formatCount(likes)} 赞 · ${formatCount(reposts)} 转发 · ${post.channel}`}
-        </Text>
+      <View style={styles.actionDivider}>
+        <ActionBar
+          likes={hideNums ? 0 : likes}
+          replies={hideNums ? 0 : post.repliesCount}
+          reposts={hideNums ? 0 : reposts}
+          liked={liked}
+          saved={saved}
+          onLike={toggleLike}
+          onReply={onFocusReply}
+          onRepost={() => setForwardOpen(true)}
+          onShare={onShare}
+          onSave={handleActionSave}
+        />
       </View>
-
-      <ActionBar
-        likes={hideNums ? 0 : likes}
-        replies={hideNums ? 0 : post.repliesCount}
-        reposts={hideNums ? 0 : reposts}
-        liked={liked}
-        saved={saved}
-        onLike={toggleLike}
-        onReply={onFocusReply}
-        onRepost={() => setForwardOpen(true)}
-        onShare={onShare}
-        onSave={toggleSave}
-      />
       <ForwardPostModal
         visible={forwardOpen}
         post={post}
         onClose={() => setForwardOpen(false)}
         onForwarded={(n) => setReposts((v) => v + n)}
+      />
+      <SaveFolderPickerModal
+        postId={folderOpen ? post.id : null}
+        onClose={() => setFolderOpen(false)}
       />
     </View>
   );
@@ -412,6 +416,7 @@ function ReplyRow({
   reply,
   nested,
   mine,
+  isLast = false,
   onLike,
   onReply,
   onDelete,
@@ -419,6 +424,7 @@ function ReplyRow({
   reply: Reply;
   nested?: boolean;
   mine: boolean;
+  isLast?: boolean;
   onLike: () => void;
   onReply: () => void;
   onDelete: () => void;
@@ -426,7 +432,7 @@ function ReplyRow({
   const router = useRouter();
   const openAuthor = () => router.push(`/u/${reply.author.handle}`);
   return (
-    <View style={[styles.reply, nested && styles.replyNested]}>
+    <View style={[styles.reply, nested && styles.replyNested, isLast && styles.replyLast]}>
       <Pressable onPress={openAuthor} hitSlop={4}>
         <Avatar name={reply.author.name} hue={reply.author.hue} avatar={reply.author.avatar} size={nested ? 26 : 32} />
       </Pressable>
@@ -481,74 +487,138 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   inlineBackText: { ...type.label, color: colors.strong, fontWeight: '600' },
-  skeleton: { padding: space.lg, gap: 12 },
+  scrollContent: { paddingTop: 12, paddingBottom: space.xl, gap: 12 },
+  skeleton: {
+    marginHorizontal: space.lg,
+    marginTop: 12,
+    padding: 18,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 12,
+  },
   skelAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.elevated },
   skelLineShort: { width: 120, height: 14, borderRadius: 7, backgroundColor: colors.elevated },
   skelLineFull: { width: '92%', height: 14, borderRadius: 7, backgroundColor: colors.elevated },
   skelLineMid: { width: '64%', height: 14, borderRadius: 7, backgroundColor: colors.elevated },
-  body: { padding: space.lg, gap: 10 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  authorMain: { flex: 1 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  name: { ...type.title, color: colors.strong },
-  meta: { ...type.small, color: colors.mutedForeground },
-  bodyText: { ...type.body, fontSize: 15, lineHeight: 23, fontWeight: '400', color: colors.strong },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tag: { ...type.small, color: colors.primary },
-  stats: { marginTop: 2 },
-  replyHead: {
-    paddingHorizontal: space.lg,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  postCard: {
+    marginHorizontal: space.lg,
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 14,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    borderWidth: 1,
     borderColor: colors.border,
+    gap: 12,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 2px rgba(0,0,0,0.03)' } as any) : null),
   },
-  replyHeadText: { ...type.label, color: colors.foreground },
+  postCardMenuOpen: { zIndex: 50, position: 'relative' },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  authorMain: { flex: 1, minWidth: 0 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  name: { ...type.title, fontSize: 15.5, color: colors.strong },
+  meta: { ...type.small, color: colors.mutedForeground },
+  bodyText: { ...type.body, fontSize: 15.5, lineHeight: 24, fontWeight: '400', color: colors.strong },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tag: { ...type.small, fontWeight: '500', color: colors.primary },
+  actionDivider: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 8,
+    marginTop: 2,
+  },
+  repliesCard: {
+    marginHorizontal: space.lg,
+    paddingHorizontal: 4,
+  },
+  replyHead: {
+    paddingHorizontal: 2,
+    paddingTop: 6,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  replyHeadText: { fontSize: 13.5, fontWeight: '700', color: colors.strong },
   reply: {
     flexDirection: 'row',
     gap: 10,
-    paddingHorizontal: space.lg,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 2,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  replyName: { ...type.label, color: colors.strong },
-  replyBody: { ...type.body, fontSize: 15, lineHeight: 22, color: colors.strong, marginTop: 2 },
-  replyFoot: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 6 },
-  replyNested: { paddingLeft: space.lg + 38, backgroundColor: colors.card },
+  replyLast: { borderBottomWidth: 0 },
+  replyName: { ...type.label, fontWeight: '600', color: colors.strong },
+  replyBody: { ...type.body, fontSize: 14.5, lineHeight: 22, color: colors.strong, marginTop: 3 },
+  replyFoot: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 },
+  replyNested: {
+    marginLeft: 42,
+    paddingLeft: 14,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.border,
+  },
   replyAction: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   replyActionText: { ...type.small, color: colors.mutedForeground, fontWeight: '600' },
-  replyToBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: 6, backgroundColor: colors.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  replyToBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: space.lg,
+    marginBottom: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   replyToText: { ...type.small, color: colors.mutedForeground },
   replyToCancel: { ...type.small, color: colors.strong, fontWeight: '600' },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  quoteBox: { padding: 12, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderStrong, backgroundColor: colors.card, gap: 4 },
+  quoteBox: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.elevated,
+    gap: 4,
+  },
   quoteAuthor: { fontSize: 13, fontWeight: '600', color: colors.strong },
   quoteBody: { fontSize: 14, lineHeight: 20, color: colors.foreground },
-  empty: { ...type.small, color: colors.mutedForeground, textAlign: 'center', paddingVertical: 28 },
+  empty: { ...type.small, color: colors.mutedForeground, textAlign: 'center', paddingVertical: 32 },
+  composerWrap: {
+    paddingHorizontal: space.lg,
+    paddingTop: 8,
+    backgroundColor: colors.background,
+  },
   composer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: space.lg,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.background,
+    padding: 8,
+    paddingLeft: 10,
+    borderRadius: radius.full,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 2px 10px rgba(0,0,0,0.04)' } as any) : null),
   },
   input: {
     flex: 1,
-    height: 38,
+    height: 36,
     borderRadius: radius.full,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     backgroundColor: colors.input,
     color: colors.foreground,
+    outlineStyle: 'none' as any,
     ...type.body,
   },
   send: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
@@ -568,11 +638,10 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   aiTag: {
-    marginLeft: 'auto',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.borderStrong,
   },
   aiTagText: { ...type.caption, color: colors.mutedForeground },

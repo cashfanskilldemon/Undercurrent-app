@@ -2,9 +2,10 @@ import { router } from 'expo-router';
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { useSession } from '@/lib/session';
+import type { PostItem } from '@/lib/types';
 
 export type ComposerMode = 'post' | 'upload';
-export type ComposerPreset = { channel?: string; tag?: string };
+export type ComposerPreset = { channel?: string; tag?: string; quotedPost?: PostItem };
 
 type ComposerState = {
   open: boolean;

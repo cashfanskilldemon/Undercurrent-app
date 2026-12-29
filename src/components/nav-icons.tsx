@@ -10,7 +10,7 @@ export type NavIconProps = {
 /**
  * UNDERCURRENT 左侧导航 & 底部 Tab 极简定制图标套系。
  * 遵循 2–4 笔触克制原则：统一圆头等宽线条 + 充足留白 + 零冗余外框，
- * 视觉语汇对齐 logo.tsx；选中态仅以柔和墨面填充与微粗笔触区隔，纯黑白自适应深/浅双色。
+ * 视觉语汇对齐 logo.tsx；选中态仅以微粗笔触区隔，内部保持镂空，纯黑白自适应深/浅双色。
  */
 
 /** 首页：一笔连贯屋檐小屋 + 极简拱门 */
@@ -20,8 +20,6 @@ export function NavHomeIcon({ size = 28, color = 'currentColor', active = false 
     <Svg width={size} height={size} viewBox="2 2.3 20 20" fill="none">
       <Path
         d="M4.2 10.7L11.1 4.6C11.6 4.15 12.4 4.15 12.9 4.6L19.8 10.7V18.3C19.8 19.45 18.85 20.4 17.7 20.4H6.3C5.15 20.4 4.2 19.45 4.2 18.3V10.7Z"
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.14 : 0}
         stroke={color}
         strokeWidth={sw}
         strokeLinecap="round"
@@ -46,8 +44,6 @@ export function NavDiscoverIcon({ size = 28, color = 'currentColor', active = fa
         cx={10.8}
         cy={10.8}
         r={6.7}
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.14 : 0}
         stroke={color}
         strokeWidth={sw}
       />
@@ -72,8 +68,6 @@ export function NavMessagesIcon({ size = 28, color = 'currentColor', active = fa
     <Svg width={size} height={size} viewBox="2 2 20 20" fill="none">
       <Path
         d="M5.8 5.6H18.2C19.65 5.6 20.8 6.75 20.8 8.2V15.8C20.8 17.25 19.65 18.4 18.2 18.4H5.8C4.35 18.4 3.2 17.25 3.2 15.8V8.2C3.2 6.75 4.35 5.6 5.8 5.6Z"
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.14 : 0}
         stroke={color}
         strokeWidth={sw}
         strokeLinejoin="round"
@@ -96,8 +90,6 @@ export function NavDiscussIcon({ size = 28, color = 'currentColor', active = fal
     <Svg width={size} height={size} viewBox="2.1 2 20 20" fill="none">
       <Path
         d="M4.2 12C4.2 7.45 7.65 4.1 12.1 4.1C16.55 4.1 20 7.45 20 11.75C20 16.05 16.55 19.3 12.1 19.3C10.85 19.3 9.65 19.05 8.55 18.55L4.4 19.9L5.55 16.15C4.7 14.95 4.2 13.55 4.2 12Z"
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.14 : 0}
         stroke={color}
         strokeWidth={sw}
         strokeLinejoin="round"
@@ -125,8 +117,6 @@ export function NavTracksIcon({ size = 28, color = 'currentColor', active = fals
         cx={7.2}
         cy={16.5}
         r={2.3}
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.22 : 0}
         stroke={color}
         strokeWidth={sw}
       />
@@ -134,8 +124,6 @@ export function NavTracksIcon({ size = 28, color = 'currentColor', active = fals
         cx={15.8}
         cy={14.6}
         r={2.3}
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.22 : 0}
         stroke={color}
         strokeWidth={sw}
       />
@@ -154,8 +142,6 @@ export function NavPluginsIcon({ size = 28, color = 'currentColor', active = fal
       {/* 插头主体 */}
       <Path
         d="M5.6 8.7H18.4V11.8C18.4 15.3 15.5 18 12 18C8.5 18 5.6 15.3 5.6 11.8V8.7Z"
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.16 : 0}
         stroke={color}
         strokeWidth={sw}
         strokeLinejoin="round"
@@ -196,8 +182,6 @@ export function NavProfileIcon({ size = 28, color = 'currentColor', active = fal
         cx={12}
         cy={8.4}
         r={3.7}
-        fill={active ? color : 'none'}
-        fillOpacity={active ? 0.16 : 0}
         stroke={color}
         strokeWidth={sw}
       />

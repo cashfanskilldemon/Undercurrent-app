@@ -1,16 +1,17 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
+  ArrowUp,
   BadgeCheck,
   Check,
   Clock,
   Copy,
   Heart,
+  ListPlus,
   MessageCircle,
   MoreHorizontal,
   Pause,
   Play,
-  Send,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -30,17 +31,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { Avatar } from '@/components/avatar';
+import { AddToCollectionModal } from '@/components/collection-card';
 import { EditTrackModal } from '@/components/edit-modals';
 import { ErrorView } from '@/components/feedback';
 import { confirmDanger, ReportModal, useDismiss } from '@/components/moderation-modals';
 import { mediaUri } from '@/components/post-grid';
 import { colors, hueColor, radius, space } from '@/constants/theme';
 import { api } from '@/lib/api';
-import { formatCount, formatDuration, relativeTime } from '@/lib/format';
+import { formatCount, formatDuration } from '@/lib/format';
 import { useAudioPlayer } from '@/lib/player';
+import { readServerSettingsCache } from '@/lib/settings';
 import { bumpRefresh } from '@/lib/refresh';
 import { useSession } from '@/lib/session';
-import type { Paged, PluginItem, TrackComment, TrackItem, UserBrief, UserProfile } from '@/lib/types';
+import type { Paged, TrackComment, TrackItem, UserBrief, UserProfile } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 import { useResource } from '@/lib/use-paged';
 import { buildFallbackPeaks, loadAudioPeaks } from '@/lib/waveform';
@@ -246,7 +249,7 @@ export default function TrackDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { userId } = useSession();
-  const { wide, width } = useBreakpoint();
+  const { wide, width, height } = useBreakpoint();
   const isTwoCol = Platform.OS === 'web' && width >= 960;
 
   const { current, playing, position, duration, likeMap, playTrack, seekTo, getCurrentTime, toggleLike } = useAudioPlayer();
@@ -254,7 +257,6 @@ export default function TrackDetailScreen() {
   const detail = useResource<TrackItem>(trackId ? `/api/tracks/${trackId}` : null, { refreshOnBump: true });
   const commentsRes = useResource<TrackComment[]>(trackId ? `/api/tracks/${trackId}/comments` : null);
   const allTracksRes = useResource<Paged<TrackItem>>('/api/tracks?sort=plays&page=1&size=40');
-  const pluginsRes = useResource<Paged<PluginItem>>('/api/plugins?page=1&size=4');
   const track = detail.data;
   const artistProfile = useResource<UserProfile>(
     track?.artist.handle ? `/api/users/by-handle/${encodeURIComponent(track.artist.handle)}` : null,
@@ -263,13 +265,14 @@ export default function TrackDetailScreen() {
   const [comments, setComments] = useState<TrackComment[]>([]);
   const [commentsCount, setCommentsCount] = useState<number>(0);
   const [draft, setDraft] = useState('');
-  const [attachTs, setAttachTs] = useState(true);
+  const [attachTs, setAttachTs] = useState(() => readServerSettingsCache().creator.defaultAttachTime);
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [waveWidth, setWaveWidth] = useState(540);
   const [measuredBubble, setMeasuredBubble] = useState<{ id: number; w: number } | null>(null);
   const [activePinId, setActivePinId] = useState<number | null>(null);
   const [hoverPinId, setHoverPinId] = useState<number | null>(null);
+  const [clusterIdxMap, setClusterIdxMap] = useState<Record<number, number>>({});
   const [heldPin, setHeldPin] = useState<TrackComment | null>(null);
   const [pinReactions, setPinReactions] = useState<Record<number, 'like' | 'dislike'>>({});
   const [replyToId, setReplyToId] = useState<number | null>(null);
@@ -280,10 +283,12 @@ export default function TrackDetailScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [addColOpen, setAddColOpen] = useState(false);
   const menuRef = useRef<any>(null);
   useDismiss(menuOpen, () => setMenuOpen(false), menuRef);
   const [hoverSec, setHoverSec] = useState<number | null>(null);
   const [decodedPeaks, setDecodedPeaks] = useState<number[] | null>(null);
+  const [sideColH, setSideColH] = useState(0);
 
   const waveRef = useRef<View>(null);
   const commentInputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -308,6 +313,7 @@ export default function TrackDetailScreen() {
     setFollowedOverride(null);
     setActivePinId(null);
     setHoverPinId(null);
+    setClusterIdxMap({});
     setHeldPin(null);
     setMeasuredBubble(null);
     setPinReactions({});
@@ -388,13 +394,38 @@ export default function TrackDetailScreen() {
   const like = likeMap[track.id] ?? { liked: Boolean(track.liked), likes: track.likes ?? 0 };
   const pinnedComments = comments
     .filter((c) => c.atSec != null)
-    .sort((a, b) => (a.atSec ?? 0) - (b.atSec ?? 0))
-    .slice(0, 24);
-  // 波形评论按时间轴自动浮现：优先悬停头像钉 > 悬停波形 3s 内 > 播放头 4s 窗口 > 未播时手动点击
+    .sort((a, b) => (a.atSec ?? 0) - (b.atSec ?? 0) || a.id - b.id);
+  // 像素级聚合同秒/邻近评论头像钉（间距 < 28px 合并成簇并显示数量角标，避免 100+ 评论叠死）
+  const pinClusters: { key: number; pct: number; anchorX: number; items: TrackComment[] }[] = [];
+  const CLUSTER_GAP_PX = 28;
+  for (const c of pinnedComments) {
+    const pct = Math.min(97, Math.max(1.5, ((c.atSec ?? 0) / totalDur) * 100));
+    const px = (pct / 100) * waveWidth;
+    const last = pinClusters[pinClusters.length - 1];
+    if (last && px - last.anchorX < CLUSTER_GAP_PX) {
+      last.items.push(c);
+    } else {
+      pinClusters.push({ key: c.id, pct, anchorX: px, items: [c] });
+    }
+  }
+  const clusterForComment = (cid: number) =>
+    pinClusters.find((cl) => cl.items.some((x) => x.id === cid)) ?? null;
+  const pickClusterItem = (cl: (typeof pinClusters)[number]) => {
+    const idx = ((clusterIdxMap[cl.key] ?? 0) % cl.items.length + cl.items.length) % cl.items.length;
+    return { item: cl.items[idx], idx };
+  };
+
+  // 波形评论按时间轴自动浮现：优先悬停簇 > 手动点击簇 > 悬停波形 3s 内 > 播放头 4s 窗口
+  let activeCluster: (typeof pinClusters)[number] | null = null;
   let activePin: TrackComment | null = null;
-  if (pinnedComments.length > 0) {
+  if (pinClusters.length > 0) {
     if (hoverPinId != null) {
-      activePin = pinnedComments.find((c) => c.id === hoverPinId) ?? null;
+      activeCluster = clusterForComment(hoverPinId);
+      if (activeCluster) activePin = pickClusterItem(activeCluster).item;
+    }
+    if (!activePin && activePinId != null && !isCurrent) {
+      activeCluster = clusterForComment(activePinId);
+      if (activeCluster) activePin = pickClusterItem(activeCluster).item;
     }
     if (!activePin && hoverSec !== null) {
       let bestDist = 3;
@@ -405,19 +436,35 @@ export default function TrackDetailScreen() {
           bestDist = d;
         }
       }
+      if (activePin) activeCluster = clusterForComment(activePin.id);
     }
     if (!activePin && isCurrent) {
-      for (const c of pinnedComments) {
-        const t = c.atSec ?? 0;
-        if (curPos >= t - 0.3 && curPos <= t + 3.8) activePin = c;
+      if (activePinId != null) {
+        activeCluster = clusterForComment(activePinId);
+        if (activeCluster) activePin = pickClusterItem(activeCluster).item;
       }
-    } else if (!activePin && !isCurrent && activePinId != null) {
-      activePin = pinnedComments.find((c) => c.id === activePinId) ?? null;
+      if (!activePin) {
+        for (const c of pinnedComments) {
+          const t = c.atSec ?? 0;
+          if (curPos >= t - 0.3 && curPos <= t + 3.8) {
+            activePin = c;
+            activeCluster = clusterForComment(c.id);
+          }
+        }
+      }
     }
   }
   // 指针停在弹幕上时冻结当前条，避免操作途中随播放头切换或消失
   const shownPin = heldPin ?? activePin;
-  const shownPinPct = shownPin ? Math.min(97, Math.max(1, ((shownPin.atSec ?? 0) / totalDur) * 100)) : 0;
+  const shownCluster = shownPin ? clusterForComment(shownPin.id) ?? activeCluster : null;
+  const shownClusterIdx = shownCluster && shownPin
+    ? Math.max(0, shownCluster.items.findIndex((x) => x.id === shownPin.id))
+    : 0;
+  const shownPinPct = shownCluster
+    ? shownCluster.pct
+    : shownPin
+      ? Math.min(97, Math.max(1.5, ((shownPin.atSec ?? 0) / totalDur) * 100))
+      : 0;
   // pinDot 含 22px 头像 + 1.5px 边框 + marginLeft:-11，视觉中心在 pct% + 1.5px
   const pinAnchorX = (shownPinPct / 100) * waveWidth + 1.5;
   const bubbleReady = Boolean(shownPin && measuredBubble && measuredBubble.id === shownPin.id);
@@ -514,12 +561,27 @@ export default function TrackDetailScreen() {
   const toggleReaction = async (cid: number, kind: 'like' | 'dislike') => {
     const prevReaction = pinReactions[cid] ?? comments.find((c) => c.id === cid)?.myReaction ?? null;
     const optimistic = prevReaction === kind ? null : kind;
+    const likeDelta = optimistic === 'like' ? 1 : prevReaction === 'like' ? -1 : 0;
+    const dislikeDelta = optimistic === 'dislike' ? 1 : prevReaction === 'dislike' ? -1 : 0;
     setPinReactions((prev) => {
       const next = { ...prev };
       if (optimistic) next[cid] = optimistic;
       else delete next[cid];
       return next;
     });
+    if (likeDelta !== 0 || dislikeDelta !== 0) {
+      setComments((list) =>
+        list.map((c) =>
+          c.id === cid
+            ? {
+                ...c,
+                likesCount: Math.max(0, (c.likesCount ?? 0) + likeDelta),
+                dislikesCount: Math.max(0, (c.dislikesCount ?? 0) + dislikeDelta),
+              }
+            : c,
+        ),
+      );
+    }
     try {
       const r = await api.post<{ myReaction?: 'like' | 'dislike' | null; likesCount?: number; dislikesCount?: number }>(
         `/api/tracks/${track.id}/comments/${cid}/reaction`,
@@ -545,6 +607,19 @@ export default function TrackDetailScreen() {
         else delete next[cid];
         return next;
       });
+      if (likeDelta !== 0 || dislikeDelta !== 0) {
+        setComments((list) =>
+          list.map((c) =>
+            c.id === cid
+              ? {
+                  ...c,
+                  likesCount: Math.max(0, (c.likesCount ?? 0) - likeDelta),
+                  dislikesCount: Math.max(0, (c.dislikesCount ?? 0) - dislikeDelta),
+                }
+              : c,
+          ),
+        );
+      }
     }
   };
 
@@ -655,7 +730,41 @@ export default function TrackDetailScreen() {
     })
     .slice(0, 3);
 
-  const recPlugins = (pluginsRes.data?.list ?? []).slice(0, 3);
+  // 相似艺人：从已拉取的真实作品流按同流派 / 近 BPM / 播放量排序，不新增接口请求
+  const simArtistMap = new Map<
+    number,
+    { artist: UserBrief; sameGenre: number; bestBpmGap: number; topGenre: string | null; topPlays: number; tracks: number; totalPlays: number }
+  >();
+  for (const t of otherTracks) {
+    if (t.artist.id === track.artist.id) continue;
+    const same = track.genre && t.genre === track.genre ? 1 : 0;
+    const gap = track.bpm && t.bpm ? Math.abs(t.bpm - track.bpm) : 999;
+    const plays = t.plays ?? 0;
+    const prev = simArtistMap.get(t.artist.id);
+    if (!prev) {
+      simArtistMap.set(t.artist.id, {
+        artist: t.artist,
+        sameGenre: same,
+        bestBpmGap: gap,
+        topGenre: t.genre ?? null,
+        topPlays: plays,
+        tracks: 1,
+        totalPlays: plays,
+      });
+    } else {
+      if (same > prev.sameGenre) prev.sameGenre = same;
+      if (gap < prev.bestBpmGap) prev.bestBpmGap = gap;
+      if (plays > prev.topPlays && t.genre) {
+        prev.topGenre = t.genre;
+        prev.topPlays = plays;
+      }
+      prev.tracks += 1;
+      prev.totalPlays += plays;
+    }
+  }
+  const similarArtists = [...simArtistMap.values()]
+    .sort((a, b) => b.sameGenre - a.sameGenre || a.bestBpmGap - b.bestBpmGap || b.totalPlays - a.totalPlays)
+    .slice(0, 4);
   const bottomPad = insets.bottom + (current ? 96 : 40);
 
   return (
@@ -664,15 +773,18 @@ export default function TrackDetailScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: wide ? 10 : insets.top + 8, paddingBottom: bottomPad },
+          { paddingTop: wide ? 18 : insets.top + 8, paddingBottom: bottomPad },
         ]}>
-        {/* 顶部返回条 */}
+        {/* 顶部返回条：避开 1440px 品牌栏，右侧补充克制的曲目路径信息 */}
         <View style={styles.backBar}>
           <Pressable
             onPress={() => (router.canGoBack() ? router.back() : router.push('/tracks'))}
             style={styles.backBtn}
-            hitSlop={8}>
-            <ArrowLeft size={17} color={colors.strong} strokeWidth={2.1} />
+            hitSlop={8}
+            accessibilityLabel="返回音乐">
+            <View style={styles.backCircle}>
+              <ArrowLeft size={16} color={colors.strong} strokeWidth={2.1} />
+            </View>
             <Text style={styles.backText}>音乐</Text>
           </Pressable>
         </View>
@@ -847,29 +959,38 @@ export default function TrackDetailScreen() {
                   {pinnedComments.length > 0 ? (
                     <>
                       <View style={styles.pinTrack}>
-                        {pinnedComments.map((c) => {
-                          const pct = Math.min(97, Math.max(1, ((c.atSec ?? 0) / totalDur) * 100));
-                          const active = shownPin?.id === c.id;
+                        {pinClusters.map((cl) => {
+                          const { item: rep } = pickClusterItem(cl);
+                          const active = shownCluster?.key === cl.key;
+                          const extra = cl.items.length;
                           return (
                             <Pressable
-                              key={c.id}
+                              key={cl.key}
                               testID="uc-track-pin-dot"
                               onPress={() => {
-                                setActivePinId(c.id);
-                                if (c.atSec != null) jumpToSec(c.atSec);
+                                // 仅展开/切换评论气泡，不自动开播抢焦点；点击时间标签再跳转播放
+                                setActivePinId(rep.id);
+                                setHeldPin(null);
                               }}
                               {...(web
                                 ? ({
-                                    onMouseEnter: () => setHoverPinId(c.id),
-                                    onMouseLeave: () => setHoverPinId((cur) => (cur === c.id ? null : cur)),
+                                    onMouseEnter: () => setHoverPinId(rep.id),
+                                    onMouseLeave: () => setHoverPinId((cur) => (cl.items.some((x) => x.id === cur) ? null : cur)),
                                   } as any)
                                 : null)}
                               style={[
                                 styles.pinDot,
-                                { left: `${pct}%` },
+                                { left: `${cl.pct}%` },
                                 active && styles.pinDotActive,
                               ]}>
-                              <Avatar name={c.user.name} hue={c.user.hue} avatar={c.user.avatar} size={22} />
+                              <View style={styles.pinDotAvatar}>
+                                <Avatar name={rep.user.name} hue={rep.user.hue} avatar={rep.user.avatar} size={22} />
+                              </View>
+                              {extra > 1 ? (
+                                <View style={styles.pinClusterBadge}>
+                                  <Text style={styles.pinClusterBadgeText}>{extra > 99 ? '99+' : extra}</Text>
+                                </View>
+                              ) : null}
                             </Pressable>
                           );
                         })}
@@ -915,7 +1036,47 @@ export default function TrackDetailScreen() {
                               accessibilityLabel={`查看 ${shownPin.user.name} 主页`}>
                               <Text style={styles.pinAuthor}>{shownPin.user.name}</Text>
                             </Pressable>
-                            <Text style={styles.pinTime}>@{formatDuration(shownPin.atSec ?? 0)}</Text>
+                            <Pressable
+                              hitSlop={4}
+                              onPress={() => {
+                                if (shownPin.atSec != null) jumpToSec(shownPin.atSec);
+                              }}
+                              accessibilityLabel="跳转到该时间点播放">
+                              <Text style={styles.pinTime}>@{formatDuration(shownPin.atSec ?? 0)}</Text>
+                            </Pressable>
+                            {shownCluster && shownCluster.items.length > 1 ? (
+                              <View style={styles.pinPager}>
+                                <Pressable
+                                  hitSlop={6}
+                                  onPress={() => {
+                                    const nextIdx = (shownClusterIdx - 1 + shownCluster.items.length) % shownCluster.items.length;
+                                    setClusterIdxMap((m) => ({ ...m, [shownCluster.key]: nextIdx }));
+                                    const target = shownCluster.items[nextIdx];
+                                    setActivePinId(target.id);
+                                    setHeldPin(target);
+                                  }}
+                                  style={styles.pinPagerBtn}
+                                  accessibilityLabel="上一条同段评论">
+                                  <Text style={styles.pinPagerText}>‹</Text>
+                                </Pressable>
+                                <Text style={styles.pinPagerCount}>
+                                  {shownClusterIdx + 1}/{shownCluster.items.length}
+                                </Text>
+                                <Pressable
+                                  hitSlop={6}
+                                  onPress={() => {
+                                    const nextIdx = (shownClusterIdx + 1) % shownCluster.items.length;
+                                    setClusterIdxMap((m) => ({ ...m, [shownCluster.key]: nextIdx }));
+                                    const target = shownCluster.items[nextIdx];
+                                    setActivePinId(target.id);
+                                    setHeldPin(target);
+                                  }}
+                                  style={styles.pinPagerBtn}
+                                  accessibilityLabel="下一条同段评论">
+                                  <Text style={styles.pinPagerText}>›</Text>
+                                </Pressable>
+                              </View>
+                            ) : null}
                             <Text style={styles.pinBody} numberOfLines={1}>{shownPin.body}</Text>
                             <View style={styles.pinActions}>
                               <Pressable
@@ -1018,7 +1179,9 @@ export default function TrackDetailScreen() {
                 placeholder={
                   isCurrent && attachTs
                     ? `在 ${formatDuration(curPos)} 写下你的想法…`
-                    : '写一条评论或混音建议…'
+                    : width < 520
+                      ? '写评论…'
+                      : '写一条评论或混音建议…'
                 }
                 placeholderTextColor={HERO_MUTED}
                 style={styles.composerInput}
@@ -1028,9 +1191,17 @@ export default function TrackDetailScreen() {
                 onPress={submitComment}
                 disabled={!draft.trim() || sending}
                 style={[styles.sendBtn, (!draft.trim() || sending) && { opacity: 0.4 }]}>
-                <Send size={14} color={HERO_PLAY_FG} strokeWidth={2.2} />
+                <ArrowUp size={16} color={HERO_PLAY_FG} strokeWidth={2.4} />
               </Pressable>
             </View>
+
+            <Pressable
+              testID="uc-track-add-col-btn"
+              onPress={() => (userId == null ? router.push('/login') : setAddColOpen(true))}
+              style={styles.iconCircleBtn}
+              accessibilityLabel="收进歌单">
+              <ListPlus size={16} color={HERO_FG} strokeWidth={2} />
+            </Pressable>
 
             <Pressable onPress={copyLink} style={styles.iconCircleBtn} accessibilityLabel="复制链接">
               {copied ? (
@@ -1049,10 +1220,10 @@ export default function TrackDetailScreen() {
             <View testID="uc-track-comments-card" style={styles.commentsSection}>
               <View style={styles.commentsHead}>
                 <View style={styles.inlineRow}>
-                  <MessageCircle size={15} color={colors.strong} strokeWidth={2} />
+                  <MessageCircle size={16} color={colors.strong} strokeWidth={2} />
                   <Text style={styles.panelTitle}>评论</Text>
-                  <Text style={styles.panelMeta}>{formatCount(commentsCount)} 条</Text>
                 </View>
+                <Text style={styles.panelMeta}>{formatCount(commentsCount)} 条</Text>
               </View>
 
               {commentsRes.loading && comments.length === 0 ? (
@@ -1083,7 +1254,15 @@ export default function TrackDetailScreen() {
                                 <BadgeCheck size={12} color="#3897f0" strokeWidth={2.2} />
                               ) : null}
                             </Pressable>
-                            <Text style={styles.commentTime}>{relativeTime(c.createdAt)}</Text>
+                            {c.atSec != null ? (
+                              <Pressable
+                                hitSlop={4}
+                                onPress={() => jumpToSec(c.atSec!)}
+                                style={styles.commentTsPill}
+                                accessibilityLabel={`跳转到 ${formatDuration(c.atSec)}`}>
+                                <Text style={styles.commentTsText}>{formatDuration(c.atSec)}</Text>
+                              </Pressable>
+                            ) : null}
                           </View>
                           <Text style={styles.commentBody}>{c.body}</Text>
                           <Pressable
@@ -1126,7 +1305,7 @@ export default function TrackDetailScreen() {
                                   onPress={() => submitInlineReply(c)}
                                   disabled={!replyDraft.trim() || replySending}
                                   style={[styles.inlineReplySend, (!replyDraft.trim() || replySending) && { opacity: 0.35 }]}>
-                                  <Send size={13} color={colors.primaryForeground} strokeWidth={2.2} />
+                                  <ArrowUp size={14} color={colors.primaryForeground} strokeWidth={2.5} />
                                 </Pressable>
                               </View>
                               <Pressable
@@ -1149,19 +1328,24 @@ export default function TrackDetailScreen() {
                             testID="uc-comment-like"
                             hitSlop={6}
                             onPress={() => toggleReaction(c.id, 'like')}
-                            style={styles.commentIconBtn}
+                            style={[styles.commentLikeBtn, reaction === 'like' && styles.commentLikeBtnOn]}
                             accessibilityLabel={reaction === 'like' ? '取消点赞' : '点赞'}>
                             <PinLikeIcon
                               color={reaction === 'like' ? '#ff3b45' : colors.mutedForeground}
                               filled={reaction === 'like'}
                             />
+                            {(c.likesCount ?? 0) > 0 ? (
+                              <Text style={[styles.commentLikeCount, reaction === 'like' && { color: '#ff3b45' }]}>
+                                {formatCount(c.likesCount)}
+                              </Text>
+                            ) : null}
                           </Pressable>
                           <Pressable
                             testID="uc-comment-dislike"
                             hitSlop={6}
                             onPress={() => toggleReaction(c.id, 'dislike')}
                             style={[
-                              styles.commentIconBtn,
+                              styles.commentLikeBtn,
                               reaction === 'dislike' && styles.commentIconBtnOn,
                             ]}
                             accessibilityLabel={reaction === 'dislike' ? '取消差评' : '差评'}>
@@ -1169,6 +1353,11 @@ export default function TrackDetailScreen() {
                               color={reaction === 'dislike' ? colors.strong : colors.mutedForeground}
                               filled={reaction === 'dislike'}
                             />
+                            {(c.dislikesCount ?? 0) > 0 ? (
+                              <Text style={[styles.commentLikeCount, reaction === 'dislike' && { color: colors.strong }]}>
+                                {formatCount(c.dislikesCount)}
+                              </Text>
+                            ) : null}
                           </Pressable>
                           {userId != null && c.user.id === userId ? (
                             <Pressable
@@ -1188,8 +1377,22 @@ export default function TrackDetailScreen() {
             </View>
           </View>
 
-          {/* 右侧：艺人信息卡 + 多元真实数据推荐模块 + 作品参数 */}
-          <View style={styles.sideCol}>
+          {/* 右侧：艺人信息卡 + 多元真实数据推荐模块（高过视口时贴底吸顶，确保底部卡片也可达） */}
+          <View
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0 && Math.abs(h - sideColH) > 4) setSideColH(h);
+            }}
+            style={[
+              styles.sideCol,
+              isTwoCol && web
+                ? ({
+                    position: 'sticky',
+                    alignSelf: 'flex-start',
+                    top: sideColH > height - 40 ? Math.round(height - sideColH - 24) : 20,
+                  } as any)
+                : null,
+            ]}>
             <View style={styles.panel}>
               <Pressable
                 onPress={() => router.push(`/u/${track.artist.handle}`)}
@@ -1409,55 +1612,53 @@ export default function TrackDetailScreen() {
               </View>
             ) : null}
 
-            {/* 常用制作插件（打通社区插件库真实数据） */}
-            {recPlugins.length > 0 ? (
-              <View testID="uc-side-plugins" style={styles.panel}>
+            {/* 相似艺人（同流派 / 近 BPM / 播放量优先，源自真实作品流） */}
+            {similarArtists.length > 0 ? (
+              <View testID="uc-side-similar-artists" style={styles.panel}>
                 <View style={styles.panelHead}>
-                  <Text style={styles.sideModuleTitle}>常用插件</Text>
-                  <Pressable onPress={() => router.push('/plugins')} hitSlop={6}>
-                    <Text style={styles.sideMoreLink}>插件库</Text>
+                  <Text style={styles.sideModuleTitle}>相似艺人</Text>
+                  <Pressable onPress={() => router.push('/discover')} hitSlop={6}>
+                    <Text style={styles.sideMoreLink}>发现</Text>
                   </Pressable>
                 </View>
                 <View style={styles.sideList}>
-                  {recPlugins.map((pl) => {
-                    const uri = mediaUri(pl.cover);
-                    return (
-                      <Pressable
-                        key={pl.id}
-                        onPress={() => router.push('/plugins')}
-                        style={styles.sideTrackRow}>
-                        {uri ? (
-                          <Image source={{ uri }} style={styles.sidePluginCover} resizeMode="cover" />
-                        ) : (
-                          <View style={[styles.sidePluginCover, { backgroundColor: hueColor(pl.hue, 26, 22) }]} />
-                        )}
-                        <View style={styles.sideRowMeta}>
-                          <Text style={styles.sideRowTitle} numberOfLines={1}>{pl.name}</Text>
-                          <Text style={styles.sideRowSub} numberOfLines={1}>
-                            {[pl.category, `${formatCount(pl.downloads)} 下载`].filter(Boolean).join(' · ')}
-                          </Text>
+                  {similarArtists.map((entry) => (
+                    <Pressable
+                      key={entry.artist.id}
+                      onPress={() => router.push(`/u/${entry.artist.handle}`)}
+                      style={styles.listenerRow}>
+                      <Avatar
+                        name={entry.artist.name}
+                        hue={entry.artist.hue}
+                        avatar={entry.artist.avatar}
+                        size={34}
+                      />
+                      <View style={styles.sideRowMeta}>
+                        <View style={styles.inlineRow}>
+                          <Text style={styles.sideRowTitle} numberOfLines={1}>{entry.artist.name}</Text>
+                          {entry.artist.verified ? (
+                            <BadgeCheck size={12} color="#3897f0" strokeWidth={2.2} />
+                          ) : null}
                         </View>
-                      </Pressable>
-                    );
-                  })}
+                        <Text style={styles.sideRowSub} numberOfLines={1}>
+                          {[entry.topGenre, `${entry.tracks} 首`, `${formatCount(entry.totalPlays)} 播放`]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
                 </View>
               </View>
             ) : null}
-
-            <View style={styles.panel}>
-              <Text style={styles.sideModuleTitle}>作品信息</Text>
-              {track.blurb ? <Text style={styles.blurb}>{track.blurb}</Text> : null}
-              <View style={styles.metaRows}>
-                <MetaRow label="流派" value={track.genre || '—'} />
-                <MetaRow label="BPM" value={track.bpm ? String(track.bpm) : '—'} />
-                <MetaRow label="调性" value={track.musicalKey || '—'} />
-                <MetaRow label="时长" value={formatDuration(totalDur)} />
-                {track.audioName ? <MetaRow label="音频" value={track.audioName} /> : null}
-              </View>
-            </View>
           </View>
         </View>
       </ScrollView>
+      <AddToCollectionModal
+        trackId={addColOpen ? track.id : null}
+        trackTitle={track.title}
+        onClose={() => setAddColOpen(false)}
+      />
     </View>
   );
 }
@@ -1502,28 +1703,35 @@ function SideTrackRow({
   );
 }
 
-function MetaRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.metaRow}>
-      <Text style={styles.metaLabel}>{label}</Text>
-      <Text style={styles.metaVal} numberOfLines={1}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   loadingScreen: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   scrollContent: { paddingHorizontal: 20, gap: 16 },
 
-  backBar: { flexDirection: 'row', alignItems: 'center' },
+  backBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 36,
+    gap: 12,
+  },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 4,
+    gap: 8,
+    paddingVertical: 2,
     paddingRight: 10,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  backCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   backText: { fontSize: 14, fontWeight: '600', color: colors.strong },
 
@@ -1674,18 +1882,48 @@ const styles = StyleSheet.create({
   },
   timePillText: { fontSize: 10.5, fontWeight: '600', color: HERO_PILL_FG, fontVariant: ['tabular-nums'] },
 
-  pinTrack: { height: 24, marginTop: 2, position: 'relative' },
+  pinTrack: { height: 28, paddingTop: 4, marginTop: 2, position: 'relative', zIndex: 5 },
   pinDot: {
     position: 'absolute',
-    top: 0,
+    top: 4,
     marginLeft: -11,
+    ...(web ? ({ cursor: 'pointer' } as any) : null),
+  },
+  pinDotAvatar: {
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: HERO_PIN_BORDER,
     overflow: 'hidden',
-    ...(web ? ({ cursor: 'pointer', boxShadow: '0 1px 4px rgba(0,0,0,0.28)' } as any) : null),
+    ...(web ? ({ boxShadow: '0 1px 4px rgba(0,0,0,0.28)' } as any) : null),
   },
-  pinDotActive: { borderColor: HERO_FG, transform: [{ scale: 1.18 }], zIndex: 4 },
+  pinDotActive: { transform: [{ scale: 1.16 }], zIndex: 8 },
+  pinClusterBadge: {
+    position: 'absolute',
+    right: -6,
+    top: -5,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 8,
+    paddingHorizontal: 3.5,
+    backgroundColor: '#0a0a0a',
+    borderWidth: 1.2,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinClusterBadgeText: { fontSize: 9.5, lineHeight: 11, fontWeight: '700', color: '#ffffff', fontVariant: ['tabular-nums'] },
+  pinPager: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 2, flexShrink: 0 },
+  pinPagerBtn: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(web ? ({ cursor: 'pointer' } as any) : null),
+  },
+  pinPagerText: { fontSize: 13, lineHeight: 15, fontWeight: '700', color: '#ffffff' },
+  pinPagerCount: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.78)', fontVariant: ['tabular-nums'], paddingHorizontal: 2 },
   pinBubbleSlot: {
     position: 'relative',
     height: 42,
@@ -1844,14 +2082,14 @@ const styles = StyleSheet.create({
   sideCol: { width: 320, gap: 14, flexShrink: 0 },
 
   commentsSection: {
-    paddingTop: 2,
-    gap: 4,
+    paddingTop: 6,
+    gap: 2,
   },
   commentsHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 10,
+    paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
@@ -1868,16 +2106,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  panelTitle: { fontSize: 15, fontWeight: '700', color: colors.strong },
-  panelMeta: { fontSize: 12.5, color: colors.mutedForeground },
-  emptyLyrics: { fontSize: 13.5, color: colors.mutedForeground, paddingVertical: 14 },
+  panelTitle: { fontSize: 15.5, fontWeight: '700', color: colors.strong },
+  panelMeta: { fontSize: 12.5, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  emptyLyrics: { fontSize: 13.5, color: colors.mutedForeground, paddingVertical: 18 },
 
   commentList: { gap: 0 },
   commentRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    paddingVertical: 12,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
@@ -1897,14 +2135,13 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   commentTsText: { fontSize: 11, fontWeight: '700', color: colors.strong, fontVariant: ['tabular-nums'] },
-  commentTime: { fontSize: 12, color: colors.mutedForeground },
-  commentBody: { fontSize: 14, lineHeight: 20, color: colors.foreground },
+  commentBody: { fontSize: 14.5, lineHeight: 22, color: colors.foreground },
   commentReplyTrigger: {
     alignSelf: 'flex-start',
-    paddingTop: 2,
+    paddingTop: 3,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  commentReplyText: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
+  commentReplyText: { fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground },
   inlineReplyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1948,6 +2185,26 @@ const styles = StyleSheet.create({
     gap: 2,
     flexShrink: 0,
     marginTop: 2,
+  },
+  commentLikeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 28,
+    height: 28,
+    paddingHorizontal: 7,
+    borderRadius: 999,
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  commentLikeBtnOn: {
+    backgroundColor: 'rgba(255, 59, 69, 0.08)',
+  },
+  commentLikeCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.mutedForeground,
+    fontVariant: ['tabular-nums'],
   },
   commentIconBtn: {
     width: 28,
@@ -1999,12 +2256,6 @@ const styles = StyleSheet.create({
   statNum: { fontSize: 17, fontWeight: '800', color: colors.strong, fontVariant: ['tabular-nums'] },
   statLabel: { fontSize: 11.5, color: colors.mutedForeground },
 
-  blurb: { fontSize: 13.5, lineHeight: 20, color: colors.foreground },
-  metaRows: { gap: 8, paddingTop: 4, borderTopWidth: 1, borderTopColor: colors.border },
-  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  metaLabel: { fontSize: 12.5, color: colors.mutedForeground },
-  metaVal: { fontSize: 12.5, fontWeight: '600', color: colors.strong, flexShrink: 1, textAlign: 'right' },
-
   sideModuleTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 0.4, color: colors.strong },
   sideMoreLink: {
     fontSize: 12,
@@ -2041,15 +2292,6 @@ const styles = StyleSheet.create({
     opacity: 0.82,
   },
   sideCoverOverlayOn: { backgroundColor: 'rgba(0,0,0,0.52)', opacity: 1 },
-  sidePluginCover: {
-    width: 44,
-    height: 44,
-    borderRadius: 6,
-    backgroundColor: colors.elevated,
-    flexShrink: 0,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
   sideRowMeta: { flex: 1, minWidth: 0, gap: 2 },
   sideRowTitle: { fontSize: 13, fontWeight: '600', color: colors.strong },
   sideRowSub: { fontSize: 11.5, color: colors.mutedForeground },

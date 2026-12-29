@@ -70,6 +70,8 @@ export interface PostItem {
   createdAt: string;
   liked: boolean;
   saved: boolean;
+  restricted?: boolean;
+  authorMuted?: boolean;
 }
 
 export interface Reply {
@@ -84,6 +86,39 @@ export interface Reply {
 
 export interface PostDetail extends PostItem {
   replies: Reply[];
+}
+
+export interface SaveFolderItem {
+  id: number;
+  name: string;
+  count: number;
+  sortOrder?: number;
+  createdAt?: string;
+}
+
+export interface SaveFoldersPayload {
+  defaultCount: number;
+  folders: SaveFolderItem[];
+}
+
+export interface CollectionItem {
+  id: number;
+  kind: 'album' | 'playlist';
+  title: string;
+  description?: string | null;
+  cover?: string | null;
+  visibility: 'public' | 'private';
+  trackCount: number;
+  totalDuration?: number;
+  likesCount?: number;
+  liked?: boolean;
+  hasTrack?: boolean;
+  covers?: string[];
+  owner: UserBrief;
+  createdAt?: string;
+  tracks?: TrackItem[];
+  likers?: UserBrief[];
+  moreByOwner?: CollectionItem[];
 }
 
 export interface TrackItem {
@@ -208,6 +243,8 @@ export interface ConversationItem {
   mutualFollow?: boolean;
   /** 非互关且对方尚未回复时剩余可发条数（0..3），无限制时为 null */
   remainingFreeMessages?: number | null;
+  /** 双方均开启在线状态且对方 5 分钟内活跃时为 true */
+  peerOnline?: boolean | null;
 }
 
 /** 私信转发的帖子摘要 */

@@ -8,7 +8,7 @@ import type { PostItem } from './types';
  * 点赞 / 收藏：先改本地再发请求（乐观更新），失败回滚
  * 列表项和详情页共用，避免两处逻辑不一致
  */
-export function usePostActions(post: PostItem) {
+export function usePostActions(post: PostItem, onSavedChange?: (saved: boolean) => void) {
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likes);
   const [saved, setSaved] = useState(post.saved);
@@ -40,10 +40,11 @@ export function usePostActions(post: PostItem) {
     try {
       const res = await api.post<{ saved: boolean }>(`/api/posts/${post.id}/save`);
       setSaved(res.saved);
+      onSavedChange?.(res.saved);
     } catch {
       setSaved(!next);
     }
-  }, [saved, post.id]);
+  }, [saved, post.id, onSavedChange]);
 
   return { liked, likes, saved, toggleLike, toggleSave };
 }

@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { ChevronUp, Repeat, Repeat1, Shuffle, Volume2, VolumeX, X } from 'lucide-react-native';
 import { createElement, useEffect, useRef } from 'react';
 import {
@@ -17,6 +17,7 @@ import { mediaUri } from '@/components/post-grid';
 import { colors, hueColor, radius } from '@/constants/theme';
 import { formatDuration } from '@/lib/format';
 import { useAudioPlayer } from '@/lib/player';
+import { useBreakpoint } from '@/lib/use-breakpoint';
 
 /** 实心精修播控图标（比通用细线图标更压得住 36px 主圆钮） */
 function PlayGlyph({ size = 14, color }: { size?: number; color: string }) {
@@ -192,6 +193,8 @@ function HairlineSlider({
  */
 export function MiniPlayer() {
   const router = useRouter();
+  const pathname = usePathname();
+  const { wide } = useBreakpoint();
   const { width } = useWindowDimensions();
   const {
     current,
@@ -247,7 +250,10 @@ export function MiniPlayer() {
   const like = likeMap[current.id] ?? { liked: Boolean(current.liked), likes: current.likes };
   const ratio = Math.min(1, Math.max(0, position / safeDur));
   const showVolume = Platform.OS === 'web' && width >= 760;
-  const sideWidth = width >= 980 ? 250 : width >= 760 ? 196 : 148;
+  const compact = width < 760;
+  const isTabRoute = ['/', '/home', '/discover', '/messages', '/notifications', '/tracks', '/plugins', '/me'].includes(pathname);
+  const bottomOffset = !wide && isTabRoute ? 58 : 0;
+  const sideWidth = width >= 980 ? 250 : 196;
   const web = Platform.OS === 'web';
 
   return (
@@ -255,17 +261,23 @@ export function MiniPlayer() {
       testID="uc-mini-player"
       style={[
         styles.bar,
+        compact && styles.barCompact,
         web
           ? ({
               position: 'fixed',
               left: 0,
               right: 0,
-              bottom: 0,
+              bottom: bottomOffset,
               zIndex: 40,
               overflow: 'hidden',
             } as any)
           : null,
       ]}>
+      {compact ? (
+        <View pointerEvents="none" style={styles.compactProgressTrack}>
+          <View style={[styles.progressFill, { width: `${Math.round(ratio * 100)}%` }]} />
+        </View>
+      ) : null}
       {/* 左侧封面环境微光（极克制氛围染底，随切歌变色） */}
       {web && coverUri ? (
         <View style={styles.ambientWrap} pointerEvents="none">
@@ -287,11 +299,12 @@ export function MiniPlayer() {
       <Pressable
         testID="uc-mini-album-btn"
         onPress={() => router.push(`/track/${current.id}`)}
-        style={[styles.trackInfo, { width: sideWidth }]}>
+        style={[styles.trackInfo, compact ? styles.trackInfoCompact : { width: sideWidth }]}>
         <View
           testID="uc-mini-cover-wrap"
           style={[
             styles.coverWrap,
+            compact && styles.coverWrapCompact,
             web ? ({ borderColor: 'var(--uc-mini-cover-ring)' } as any) : null,
           ]}>
           {coverUri ? (
@@ -320,25 +333,27 @@ export function MiniPlayer() {
       </Pressable>
 
       {/* 中间：精修播控 + 极细悬浮显点进度条 */}
-      <View style={styles.center}>
-        <View style={styles.controls}>
-          <Pressable
-            testID="uc-mini-mode-btn"
-            onPress={cyclePlayMode}
-            hitSlop={6}
-            style={styles.ctrlIcon}
-            accessibilityLabel={
-              playMode === 'order' ? '列表循环' : playMode === 'shuffle' ? '随机播放' : '单曲循环'
-            }>
-            {playMode === 'shuffle' ? (
-              <Shuffle size={14} color={colors.strong} strokeWidth={2.1} />
-            ) : playMode === 'repeat-one' ? (
-              <Repeat1 size={15} color={colors.strong} strokeWidth={2.1} />
-            ) : (
-              <Repeat size={14} color={colors.mutedForeground} strokeWidth={1.9} />
-            )}
-            {playMode !== 'order' ? <View style={styles.modeDot} /> : null}
-          </Pressable>
+      <View style={compact ? styles.centerCompact : styles.center}>
+        <View style={[styles.controls, compact && styles.controlsCompact]}>
+          {!compact ? (
+            <Pressable
+              testID="uc-mini-mode-btn"
+              onPress={cyclePlayMode}
+              hitSlop={6}
+              style={styles.ctrlIcon}
+              accessibilityLabel={
+                playMode === 'order' ? '列表循环' : playMode === 'shuffle' ? '随机播放' : '单曲循环'
+              }>
+              {playMode === 'shuffle' ? (
+                <Shuffle size={14} color={colors.strong} strokeWidth={2.1} />
+              ) : playMode === 'repeat-one' ? (
+                <Repeat1 size={15} color={colors.strong} strokeWidth={2.1} />
+              ) : (
+                <Repeat size={14} color={colors.mutedForeground} strokeWidth={1.9} />
+              )}
+              {playMode !== 'order' ? <View style={styles.modeDot} /> : null}
+            </Pressable>
+          ) : null}
 
           <Pressable
             testID="uc-mini-icon-prev"
@@ -375,6 +390,7 @@ export function MiniPlayer() {
           </Pressable>
         </View>
 
+        {!compact ? (
         <View style={styles.progressRow}>
           {web ? (
             createElement(
@@ -422,10 +438,11 @@ export function MiniPlayer() {
           )}
           <Text style={[styles.time, { textAlign: 'left' }]}>{formatDuration(duration)}</Text>
         </View>
+        ) : null}
       </View>
 
       {/* 右侧：点赞 + 极细音量 + 关闭释放 */}
-      <View style={[styles.right, { width: sideWidth }]}>
+      <View style={[styles.right, compact ? styles.rightCompact : { width: sideWidth }]}>
         <Pressable
           testID="uc-mini-icon-like"
           onPress={() => toggleLike(current)}
@@ -442,7 +459,7 @@ export function MiniPlayer() {
               onPress={toggleMute}
               hitSlop={6}
               style={styles.ctrlIcon}
-              accessibilityLabel="静音">
+              accessibilityLabel={muted || volume === 0 ? '取消静音' : '静音'}>
               {muted || volume === 0 ? (
                 <VolumeX size={16} color={colors.mutedForeground} strokeWidth={1.85} />
               ) : (
@@ -478,19 +495,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 16,
+    gap: 20,
     paddingHorizontal: 18,
     backgroundColor: colors.card,
     borderTopWidth: 1,
     borderTopColor: colors.border,
+  },
+  barCompact: {
+    height: 60,
+    gap: 8,
+    paddingHorizontal: 10,
+  },
+  compactProgressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 2,
+    backgroundColor: colors.border,
+    zIndex: 2,
   },
   ambientWrap: {
     position: 'absolute',
     left: 0,
     top: 0,
     bottom: 0,
-    width: 300,
+    width: 380,
     overflow: 'hidden',
+    ...(Platform.OS === 'web'
+      ? ({
+          WebkitMaskImage: 'linear-gradient(to right, #000 0%, rgba(0,0,0,0.45) 55%, transparent 100%)',
+          maskImage: 'linear-gradient(to right, #000 0%, rgba(0,0,0,0.45) 55%, transparent 100%)',
+        } as any)
+      : null),
   },
   trackInfo: {
     flexDirection: 'row',
@@ -499,6 +536,10 @@ const styles = StyleSheet.create({
     minWidth: 0,
     zIndex: 1,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  trackInfoCompact: {
+    flex: 1,
+    gap: 8,
   },
   coverWrap: {
     width: 48,
@@ -509,6 +550,11 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.elevated,
     position: 'relative',
+  },
+  coverWrapCompact: {
+    width: 40,
+    height: 40,
+    flexShrink: 0,
   },
   cover: {
     width: '100%',
@@ -529,7 +575,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.15,
     color: colors.strong,
   },
-  artist: { fontSize: 12, lineHeight: 15, color: colors.mutedForeground },
+  artist: { fontSize: 12, lineHeight: 15, color: colors.action },
   errorText: { color: colors.destructive },
 
   center: {
@@ -537,9 +583,21 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     alignItems: 'center',
     gap: 2,
+    paddingHorizontal: 8,
+    zIndex: 1,
+  },
+  centerCompact: {
+    flexShrink: 0,
+    alignItems: 'center',
     zIndex: 1,
   },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  controlsCompact: { gap: 2 },
+  rightCompact: {
+    width: 'auto',
+    flexShrink: 0,
+    gap: 2,
+  },
   ctrlIcon: {
     width: 30,
     height: 30,

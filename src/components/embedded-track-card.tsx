@@ -13,11 +13,10 @@ import { buildFallbackPeaks } from '@/lib/waveform';
 const web = Platform.OS === 'web';
 const heroTok = (name: string, fallback: string) => (web ? `var(--uc-hero-${name}, ${fallback})` : fallback);
 
-const HERO_BG = heroTok('bg', '#111113');
+const HERO_BG = heroTok('bg', '#141414');
 const HERO_BORDER = heroTok('border', 'rgba(255,255,255,0.1)');
-const HERO_SCRIM = heroTok('scrim', 'rgba(8,8,10,0.48)');
-const HERO_FG = heroTok('fg', '#ffffff');
-const HERO_MUTED = heroTok('muted', 'rgba(255,255,255,0.68)');
+const HERO_FG = heroTok('fg', '#f5f5f5');
+const HERO_MUTED = heroTok('muted', 'rgba(255,255,255,0.74)');
 const HERO_WAVE_UNPLAYED = heroTok('wave-unplayed', 'rgba(255,255,255,0.28)');
 const HERO_WAVE_PLAYED = heroTok('wave-played', '#ffffff');
 const HERO_COVER_BORDER = heroTok('cover-border', 'rgba(255,255,255,0.16)');
@@ -150,13 +149,6 @@ export function EmbeddedTrackCard({
       onPress={openTrack}
       style={styles.card}
       accessibilityLabel={`打开作品 ${track.title}`}>
-      {coverUri ? (
-        <View testID="uc-embed-track-ambient" pointerEvents="none" style={styles.ambientWrap}>
-          <Image source={{ uri: coverUri }} style={styles.ambientImg} resizeMode="cover" blurRadius={28} />
-          <View style={styles.ambientScrim} />
-        </View>
-      ) : null}
-
       {/* 左侧 96×96 1:1 专辑封面 + 快捷播放圆钮 */}
       <View style={styles.coverBox}>
         {coverUri ? (
@@ -178,9 +170,9 @@ export function EmbeddedTrackCard({
           {busy ? (
             <ActivityIndicator size="small" color="#ffffff" />
           ) : isPlaying ? (
-            <Pause size={15} color="#ffffff" fill="#ffffff" strokeWidth={2} />
+            <Pause size={13} color="#ffffff" fill="#ffffff" strokeWidth={2} />
           ) : (
-            <Play size={15} color="#ffffff" fill="#ffffff" strokeWidth={2} style={{ marginLeft: 2 }} />
+            <Play size={13} color="#ffffff" fill="#ffffff" strokeWidth={2} style={{ marginLeft: 1.5 }} />
           )}
         </Pressable>
       </View>
@@ -192,7 +184,7 @@ export function EmbeddedTrackCard({
             <Text style={styles.title} numberOfLines={1}>{track.title}</Text>
             <Text style={styles.meta} numberOfLines={1}>{meta}</Text>
           </View>
-          <ChevronRight size={17} color={HERO_MUTED} strokeWidth={2} />
+          <ChevronRight size={16} color={HERO_MUTED} strokeWidth={2} />
         </View>
 
         <View style={styles.waveBox} onLayout={web ? undefined : (e) => setWaveW(Math.max(120, e.nativeEvent.layout.width))}>
@@ -226,9 +218,9 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    marginTop: 10,
-    padding: 12,
+    gap: 12,
+    marginTop: 8,
+    padding: 10,
     borderRadius: 14,
     overflow: 'hidden',
     position: 'relative',
@@ -237,30 +229,9 @@ const styles = StyleSheet.create({
     borderColor: HERO_BORDER,
     ...(web ? ({ cursor: 'pointer' } as any) : null),
   },
-  ambientWrap: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    overflow: 'hidden',
-  },
-  ambientImg: {
-    width: '100%',
-    height: '100%',
-    transform: [{ scale: 1.28 }],
-  },
-  ambientScrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: HERO_SCRIM,
-  },
   coverBox: {
-    width: 96,
-    height: 96,
+    width: 72,
+    height: 72,
     borderRadius: 10,
     overflow: 'hidden',
     position: 'relative',
@@ -273,36 +244,36 @@ const styles = StyleSheet.create({
   coverFallback: { backgroundColor: '#1f1f23' },
   playOverlayBtn: {
     position: 'absolute',
-    right: 7,
-    bottom: 7,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(10,10,12,0.78)',
+    right: 5,
+    bottom: 5,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(10,10,12,0.82)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
+    borderColor: 'rgba(255,255,255,0.34)',
     alignItems: 'center',
     justifyContent: 'center',
-    ...(web ? ({ cursor: 'pointer', backdropFilter: 'blur(6px)' } as any) : null),
+    ...(web ? ({ cursor: 'pointer' } as any) : null),
   },
   right: {
     flex: 1,
     minWidth: 0,
-    height: 96,
+    height: 72,
     justifyContent: 'space-between',
-    paddingVertical: 4,
-    gap: 10,
+    paddingVertical: 2,
+    gap: 6,
   },
   headRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  titleCol: { flex: 1, minWidth: 0, gap: 3 },
-  title: { fontSize: 16.5, lineHeight: 21, fontWeight: '800', color: HERO_FG },
-  meta: { fontSize: 12.5, lineHeight: 16, color: HERO_MUTED, fontVariant: ['tabular-nums'] },
-  waveBox: { height: 30, position: 'relative', overflow: 'hidden' },
+  titleCol: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontSize: 14.5, lineHeight: 19, fontWeight: '700', color: HERO_FG },
+  meta: { fontSize: 12, lineHeight: 16, color: HERO_MUTED, fontVariant: ['tabular-nums'] },
+  waveBox: { height: 24, position: 'relative', overflow: 'hidden' },
   nativeBars: { height: '100%', flexDirection: 'row', alignItems: 'center', gap: 2 },
   nativeMask: { position: 'absolute', top: 0, bottom: 0, left: 0, overflow: 'hidden' },
 });

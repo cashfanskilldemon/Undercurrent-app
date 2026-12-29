@@ -136,9 +136,14 @@ export function ArtTrackIcon({ size = 21, color }: { size?: number; color: strin
 export function ArtSendIcon({ size = 18, color }: { size?: number; color: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      {/* 双翼负空间切口飞镖 */}
-      <Path d="M2.6 10.6L21.1 2.9L10.3 12.1L2.6 10.6Z" fill={color} />
-      <Path d="M12 13.8L21.4 4.1L13.6 21.4L12 13.8Z" fill={color} />
+      <Path
+        d="M21 4L3.5 11L10.5 13.5L13 20.5L21 4Z"
+        stroke={color}
+        strokeWidth={1.7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path d="M10.5 13.5L16.5 8.5" stroke={color} strokeWidth={1.55} strokeLinecap="round" />
     </Svg>
   );
 }
@@ -270,6 +275,15 @@ export function EmojiStickerPopover({
   useEffect(() => {
     if (tab === 'sticker') loadStickers();
   }, [tab, refreshKey]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const importSticker = async () => {
     setUploading(true);

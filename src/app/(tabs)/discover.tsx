@@ -24,6 +24,7 @@ import { colors, radius, space } from '@/constants/theme';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/format';
 import { useSession } from '@/lib/session';
+import { pushSearchHistory, readSearchHistory } from '@/lib/settings';
 import type { Paged, PluginItem, PostItem, SearchResult, UserProfile } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 import { useResource } from '@/lib/use-paged';
@@ -107,8 +108,11 @@ export default function DiscoverScreen() {
   const pluginHits = data?.plugins ?? [];
   const total = !params.q?.trim() && tag ? postHits.length : (data?.total ?? 0);
 
+  const [history, setHistory] = useState<string[]>(() => readSearchHistory());
+
   const submit = () => {
     const q = draft.trim();
+    if (q) setHistory(pushSearchHistory(q));
     router.push(q ? `/discover?q=${encodeURIComponent(q)}` : '/discover');
   };
 
@@ -183,6 +187,34 @@ export default function DiscoverScreen() {
               </Pressable>
             ) : null}
           </View>
+
+          {!query && history.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingTop: 10 }}>
+              {history.map((term) => (
+                <Pressable
+                  key={term}
+                  onPress={() => {
+                    setDraft(term);
+                    setHistory(pushSearchHistory(term));
+                    router.push(`/discover?q=${encodeURIComponent(term)}`);
+                  }}
+                  style={{
+                    height: 28,
+                    paddingHorizontal: 11,
+                    borderRadius: radius.full,
+                    backgroundColor: colors.elevated,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    justifyContent: 'center',
+                  }}>
+                  <Text style={{ fontSize: 12.5, color: colors.foreground }}>{term}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
 
           {query ? (
             <>

@@ -25,8 +25,8 @@ export const colors = {
   accent: token('accent', '#1e1e1e'),
   /** 输入框底 */
   input: token('input', '#1e1e1e'),
-  /** 次级文字（中性灰，不发黄发雾） */
-  mutedForeground: token('muted', '#828282'),
+  /** 次级文字（暗色 #9a9a9a / 浅色 #525252，确保灰底上清晰可读） */
+  mutedForeground: token('muted', '#9a9a9a'),
   /** 互动栏图标与计数（比次级时间更清晰） */
   action: token('action', '#b5b5b5'),
 

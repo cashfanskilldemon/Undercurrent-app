@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 
+import { isInQuietWindow, readServerSettingsCache } from '@/lib/settings';
+
 export const SOUND_DYNAMIC_KEY = 'undercurrent.sound.dynamic';
 export const SOUND_MESSAGE_KEY = 'undercurrent.sound.message';
 
@@ -19,6 +21,7 @@ export function playCue(kind: 'dynamic' | 'message') {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
   const key = kind === 'message' ? SOUND_MESSAGE_KEY : SOUND_DYNAMIC_KEY;
   if (!isEnabled(key)) return;
+  if (isInQuietWindow(readServerSettingsCache().notifications)) return;
   try {
     const Ctor = (window as any).AudioContext || (window as any).webkitAudioContext;
     if (!Ctor) return;

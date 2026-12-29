@@ -6,8 +6,8 @@ import { colors, space, type } from '@/constants/theme';
 import { formatCount } from '@/lib/format';
 
 /** 互动栏 5 枚极简定制图标（对齐左侧导航圆头描边语汇，viewBox="2 2 20 20"） */
-const ACTION_ICON_SIZE = 19;
-const ACTION_SW = 1.5;
+const ACTION_ICON_SIZE = 21;
+const ACTION_SW = 1.65;
 
 function ActionLikeIcon({ color, filled }: { color: string; filled: boolean }) {
   return (
@@ -59,8 +59,8 @@ function ActionShareIcon({ color }: { color: string }) {
       <Circle cx={17.4} cy={6.2} r={2.2} strokeWidth={ACTION_SW} />
       <Circle cx={6.6} cy={12} r={2.2} strokeWidth={ACTION_SW} />
       <Circle cx={17.4} cy={17.8} r={2.2} strokeWidth={ACTION_SW} />
-      <Line x1={8.5} y1={11} x2={15.5} y2={7.2} strokeWidth={1.45} strokeLinecap="round" />
-      <Line x1={8.5} y1={13} x2={15.5} y2={16.8} strokeWidth={1.45} strokeLinecap="round" />
+      <Line x1={8.5} y1={11} x2={15.5} y2={7.2} strokeWidth={1.6} strokeLinecap="round" />
+      <Line x1={8.5} y1={13} x2={15.5} y2={16.8} strokeWidth={1.6} strokeLinecap="round" />
     </Svg>
   );
 }
@@ -262,9 +262,9 @@ function Action({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 30, marginTop: space.md },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 28, marginTop: space.md + 2 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
   iconWrap: { alignItems: 'center', justifyContent: 'center', position: 'relative' },
   pressed: { opacity: 0.55 },
-  count: { ...type.num },
+  count: { ...type.num, fontSize: 13.5, lineHeight: 18 },
 });

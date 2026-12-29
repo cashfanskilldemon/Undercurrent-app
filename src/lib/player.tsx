@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { mediaUri } from '@/components/post-grid';
 import { api } from '@/lib/api';
+import { readLocalPrefs } from '@/lib/settings';
 import type { TrackItem } from '@/lib/types';
 
 const RECENT_KEY = 'uc_recent_track_ids';
@@ -82,7 +83,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const [error, setError] = useState<string | null>(null);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolumeState] = useState(0.85);
+  const [volume, setVolumeState] = useState(() => readLocalPrefs().defaultVolume);
   const [muted, setMuted] = useState(false);
   const [playMode, setPlayMode] = useState<PlayMode>('order');
   const [recentIds, setRecentIds] = useState<number[]>(() => readRecentIds());
@@ -196,7 +197,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const el = new window.Audio();
     el.preload = 'metadata';
-    el.volume = 0.85;
+    el.volume = readLocalPrefs().defaultVolume;
     audioRef.current = el;
 
     const clearWaiting = () => {
@@ -292,6 +293,9 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         el.currentTime = 0;
         setPosition(0);
         el.play().catch(() => {});
+        return;
+      }
+      if (!readLocalPrefs().autoplayNext) {
         return;
       }
       const playable = queueRef.current.filter((t) => Boolean(t.audioPath));
@@ -403,6 +407,9 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     setError(null);
     setPosition(0);
     setDuration(0);
+    if (readLocalPrefs().resetMuteOnClose) {
+      setMuted(false);
+    }
     countedIdRef.current = null;
   }, [releaseAudio]);
 

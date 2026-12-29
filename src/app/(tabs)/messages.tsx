@@ -1,6 +1,7 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
+  ArrowUp,
   BadgeCheck,
   Bell,
   BookmarkPlus,
@@ -9,6 +10,7 @@ import {
   MessageCircle,
   Search,
   Sparkles,
+  SquarePen,
   UserPlus,
   X,
 } from 'lucide-react-native';
@@ -113,6 +115,7 @@ export default function MessagesScreen() {
   const [convError, setConvError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [filterQ, setFilterQ] = useState('');
+  const [dmFilter, setDmFilter] = useState<'all' | 'unread'>('all');
 
   const [messages, setMessages] = useState<DirectMessageItem[]>([]);
   const [msgLoading, setMsgLoading] = useState(false);
@@ -140,19 +143,28 @@ export default function MessagesScreen() {
   const [userLoading, setUserLoading] = useState(false);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSnapConvRef = useRef<number | null>(null);
   const activeIdRef = useRef<number | null>(null);
   const convCountRef = useRef(0);
   const lastMsgIdRef = useRef<number>(0);
   const openedHandleRef = useRef<string | null>(null);
   const focusedRef = useRef(true);
+  const [threadReady, setThreadReady] = useState(true);
 
   activeIdRef.current = activeId;
   convCountRef.current = convs.length;
 
   const scrollToBottom = useCallback((animated = false) => {
-    setTimeout(() => {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      scrollTimerRef.current = null;
       scrollRef.current?.scrollToEnd({ animated });
-    }, 30);
+    }, animated ? 30 : 0);
+  }, []);
+
+  useEffect(() => () => {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
   }, []);
 
   const syncDmBadge = useCallback((list: ConversationItem[]) => {
@@ -219,14 +231,19 @@ export default function MessagesScreen() {
             scrollToBottom(true);
           }
         } else {
+          pendingSnapConvRef.current = rows.length > 0 ? convId : null;
           setMessages(rows);
           setHasMoreHistory(rows.length >= 50);
           lastMsgIdRef.current = rows.length ? rows[rows.length - 1].id : 0;
-          scrollToBottom(false);
+          if (rows.length === 0) setThreadReady(true);
           markConvRead(convId);
         }
       } catch (e) {
-        if (!afterId) setMsgErr(e instanceof Error ? e.message : '加载消息失败');
+        if (!afterId) {
+          pendingSnapConvRef.current = null;
+          setThreadReady(true);
+          setMsgErr(e instanceof Error ? e.message : '加载消息失败');
+        }
       } finally {
         if (!afterId) setMsgLoading(false);
       }
@@ -314,17 +331,53 @@ export default function MessagesScreen() {
     openPeer({ handle: target });
   }, [params.to, userId, openPeer]);
 
-  // 切换选中会话时拉取消息
+  // 切换选中会话时立即清空旧列表并在首帧贴底后再显示，避免图片会话闪跳抽搐
   useEffect(() => {
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
     if (!activeId) {
+      pendingSnapConvRef.current = null;
       setMessages([]);
+      setHasMoreHistory(false);
+      setThreadReady(true);
       lastMsgIdRef.current = 0;
       return;
     }
+    pendingSnapConvRef.current = activeId;
+    setThreadReady(false);
+    setMessages([]);
+    setHasMoreHistory(false);
+    lastMsgIdRef.current = 0;
     setSendErr(null);
     setPopOpen(false);
     loadThread(activeId);
   }, [activeId, loadThread]);
+
+  // 初始消息落盘后等一帧测量贴底，再一次性显示（内容未超一屏时也能兜底显出）
+  useEffect(() => {
+    if (threadReady || !messages.length || pendingSnapConvRef.current !== activeId) return;
+    let cancelled = false;
+    const snap = () => {
+      if (cancelled) return;
+      scrollRef.current?.scrollToEnd({ animated: false });
+      pendingSnapConvRef.current = null;
+      setThreadReady(true);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      const id = requestAnimationFrame(() => requestAnimationFrame(snap));
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(id);
+      };
+    }
+    const t = setTimeout(snap, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [activeId, messages, threadReady]);
 
   // 可见性感知轻量轮询：会话 4s 增量、列表 10s
   useEffect(() => {
@@ -499,19 +552,23 @@ export default function MessagesScreen() {
 
   const filteredConvs = useMemo(() => {
     const q = filterQ.trim().toLowerCase();
-    if (!q) return convs;
-    return convs.filter(
-      (c) =>
+    return convs.filter((c) => {
+      if (dmFilter === 'unread' && !(c.unreadCount > 0)) return false;
+      if (!q) return true;
+      return (
         c.peer.name.toLowerCase().includes(q) ||
         c.peer.handle.toLowerCase().includes(q) ||
-        (c.lastMessage ?? '').toLowerCase().includes(q),
-    );
-  }, [convs, filterQ]);
+        (c.lastMessage ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [convs, filterQ, dmFilter]);
 
   const activeConv = convs.find((c) => c.id === activeId) ?? null;
+  const firstUnreadConv = convs.find((c) => c.unreadCount > 0) ?? null;
   const freeLeft = activeConv?.remainingFreeMessages ?? null;
   const quotaBlocked = freeLeft != null && freeLeft <= 0;
   const dmUnreadTotal = convs.reduce((s, c) => s + (c.unreadCount || 0), 0);
+  const unreadConvCount = convs.filter((c) => c.unreadCount > 0).length;
   const bottomOffset = playingTrack ? 70 : 0;
 
   if (userId == null) {
@@ -597,21 +654,50 @@ export default function MessagesScreen() {
 
             {mode === 'dm' ? (
               <>
-                <View style={styles.searchWrap}>
-                  <Search size={15} color={colors.mutedForeground} strokeWidth={2} />
-                  <TextInput
-                    testID="uc-dm-search"
-                    value={filterQ}
-                    onChangeText={setFilterQ}
-                    placeholder="搜索对话"
-                    placeholderTextColor={colors.mutedForeground}
-                    style={styles.searchInput}
-                  />
-                  {filterQ ? (
-                    <Pressable onPress={() => setFilterQ('')} hitSlop={6}>
-                      <X size={14} color={colors.mutedForeground} />
-                    </Pressable>
-                  ) : null}
+                <View style={styles.searchRow}>
+                  <View style={styles.searchWrap}>
+                    <Search size={15} color={colors.mutedForeground} strokeWidth={2} />
+                    <TextInput
+                      testID="uc-dm-search"
+                      value={filterQ}
+                      onChangeText={setFilterQ}
+                      placeholder="搜索对话"
+                      placeholderTextColor={colors.mutedForeground}
+                      style={styles.searchInput}
+                    />
+                    {filterQ ? (
+                      <Pressable onPress={() => setFilterQ('')} hitSlop={6} accessibilityLabel="清除搜索">
+                        <X size={14} color={colors.mutedForeground} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <Pressable
+                    testID="uc-dm-new-btn"
+                    onPress={() => setNewOpen(true)}
+                    hitSlop={6}
+                    style={styles.newDmBtn}
+                    accessibilityLabel="新建私信">
+                    <SquarePen size={17} color={colors.strong} strokeWidth={1.9} />
+                  </Pressable>
+                </View>
+
+                <View style={styles.filterChips}>
+                  <Pressable
+                    testID="uc-dm-filter-all"
+                    onPress={() => setDmFilter('all')}
+                    style={[styles.filterChip, dmFilter === 'all' && styles.filterChipOn]}>
+                    <Text style={[styles.filterChipText, dmFilter === 'all' && styles.filterChipTextOn]}>
+                      全部
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    testID="uc-dm-filter-unread"
+                    onPress={() => setDmFilter('unread')}
+                    style={[styles.filterChip, dmFilter === 'unread' && styles.filterChipOn]}>
+                    <Text style={[styles.filterChipText, dmFilter === 'unread' && styles.filterChipTextOn]}>
+                      {unreadConvCount > 0 ? `未读 ${unreadConvCount}` : '未读'}
+                    </Text>
+                  </Pressable>
                 </View>
 
                 {convError && !convs.length ? (
@@ -621,18 +707,26 @@ export default function MessagesScreen() {
                 ) : filteredConvs.length === 0 ? (
                   <View style={styles.emptyList}>
                     <Text style={styles.emptyHint}>
-                      {filterQ ? '没找到匹配的会话' : '还没有私信对话'}
+                      {filterQ ? '没找到匹配的会话' : dmFilter === 'unread' ? '没有未读私信' : '还没有私信对话'}
                     </Text>
-                    {!filterQ ? (
+                    {dmFilter === 'unread' && !filterQ ? (
+                      <Pressable onPress={() => setDmFilter('all')} style={styles.ghostPill}>
+                        <Text style={styles.ghostPillText}>查看全部对话</Text>
+                      </Pressable>
+                    ) : !filterQ ? (
                       <Pressable onPress={() => setNewOpen(true)} style={styles.ghostPill}>
                         <Text style={styles.ghostPillText}>发起私信</Text>
                       </Pressable>
                     ) : null}
                   </View>
                 ) : (
-                  <ScrollView showsVerticalScrollIndicator={false} style={styles.convScroll}>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    style={styles.convScroll}
+                    contentContainerStyle={{ paddingVertical: 4, gap: 2 }}>
                     {filteredConvs.map((c) => {
                       const active = c.id === activeId;
+                      const unread = c.unreadCount > 0;
                       const preview = c.lastMessage
                         ? `${c.lastSenderId === userId ? '你: ' : ''}${c.lastMessage}`
                         : '打个招呼吧';
@@ -642,17 +736,20 @@ export default function MessagesScreen() {
                           testID="uc-dm-conv-row"
                           onPress={() => setActiveId(c.id)}
                           style={[styles.convRow, active && styles.convRowActive]}>
-                          <Avatar
-                            name={c.peer.name}
-                            hue={c.peer.hue}
-                            avatar={c.peer.avatar}
-                            size={52}
-                          />
+                          <View style={styles.avatarWrap}>
+                            <Avatar
+                              name={c.peer.name}
+                              hue={c.peer.hue}
+                              avatar={c.peer.avatar}
+                              size={46}
+                            />
+                            {c.peerOnline ? <View style={styles.onlineDot} /> : null}
+                          </View>
                           <View style={styles.convMeta}>
                             <View style={styles.convTop}>
                               <View style={styles.nameRow}>
                                 <Text
-                                  style={[styles.convName, c.unreadCount > 0 && styles.convNameUnread]}
+                                  style={[styles.convName, unread && styles.convNameUnread]}
                                   numberOfLines={1}>
                                   {c.peer.name}
                                 </Text>
@@ -660,18 +757,28 @@ export default function MessagesScreen() {
                                   <BadgeCheck size={13} color="#3897f0" strokeWidth={2.2} />
                                 ) : null}
                               </View>
-                              <Text style={styles.convTime}>{relativeTime(c.lastMessageAt ?? '')}</Text>
+                              <Text style={[styles.convTime, unread && styles.convTimeUnread]}>
+                                {relativeTime(c.lastMessageAt ?? '')}
+                              </Text>
                             </View>
                             <View style={styles.convBottom}>
                               <Text
                                 style={[
                                   styles.convPreview,
-                                  c.unreadCount > 0 && styles.convPreviewUnread,
+                                  unread && styles.convPreviewUnread,
                                 ]}
                                 numberOfLines={1}>
                                 {preview}
                               </Text>
-                              {c.unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
+                              {c.unreadCount > 1 ? (
+                                <View style={styles.unreadCountPill}>
+                                  <Text style={styles.unreadCountText}>
+                                    {c.unreadCount > 99 ? '99+' : c.unreadCount}
+                                  </Text>
+                                </View>
+                              ) : unread ? (
+                                <View style={styles.unreadDot} />
+                              ) : null}
                             </View>
                           </View>
                         </Pressable>
@@ -725,32 +832,54 @@ export default function MessagesScreen() {
                     {sendErr}
                   </Text>
                 ) : null}
-                <View style={styles.emptyCircle}>
-                  <ArtSendIcon size={26} color={colors.strong} />
+                <View style={styles.emptyCard}>
+                  <View style={styles.emptyCircle}>
+                    <ArtSendIcon size={26} color={colors.strong} />
+                  </View>
+                  <Text style={styles.emptyChatTitle}>你的消息</Text>
+                  <Text style={styles.emptyHint}>给社区里的制作人、乐手发私信聊 beat 或合作</Text>
+                  <View style={styles.emptyActions}>
+                    <Pressable onPress={() => setNewOpen(true)} style={styles.primaryBtn}>
+                      <Text style={styles.primaryBtnText}>新建私信</Text>
+                    </Pressable>
+                    {firstUnreadConv ? (
+                      <Pressable
+                        testID="uc-dm-open-unread"
+                        onPress={() => setActiveId(firstUnreadConv.id)}
+                        style={styles.ghostPillLg}>
+                        <View style={styles.unreadDotSm} />
+                        <Text style={styles.ghostPillText}>
+                          查看未读 · {firstUnreadConv.peer.name}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </View>
-                <Text style={styles.emptyChatTitle}>你的消息</Text>
-                <Text style={styles.emptyHint}>给社区里的制作人、乐手发私信聊 beat 或合作</Text>
-                <Pressable onPress={() => setNewOpen(true)} style={styles.primaryBtn}>
-                  <Text style={styles.primaryBtnText}>新建私信</Text>
-                </Pressable>
               </View>
             ) : (
               <>
                 <View style={[styles.chatHead, !wide && { paddingTop: Math.max(insets.top, 10), height: 'auto', paddingBottom: 10 }]}>
                   {!wide ? (
-                    <Pressable onPress={() => setActiveId(null)} hitSlop={8} style={styles.backIcon}>
+                    <Pressable
+                      onPress={() => setActiveId(null)}
+                      hitSlop={8}
+                      style={styles.backIcon}
+                      accessibilityLabel="返回">
                       <ArrowLeft size={20} color={colors.strong} strokeWidth={2.1} />
                     </Pressable>
                   ) : null}
                   <Pressable
                     onPress={() => router.push(`/u/${activeConv.peer.handle}`)}
                     style={styles.peerBtn}>
-                    <Avatar
-                      name={activeConv.peer.name}
-                      hue={activeConv.peer.hue}
-                      avatar={activeConv.peer.avatar}
-                      size={38}
-                    />
+                    <View style={styles.avatarWrap}>
+                      <Avatar
+                        name={activeConv.peer.name}
+                        hue={activeConv.peer.hue}
+                        avatar={activeConv.peer.avatar}
+                        size={38}
+                      />
+                      {activeConv.peerOnline ? <View style={styles.onlineDotSm} /> : null}
+                    </View>
                     <View style={{ minWidth: 0 }}>
                       <View style={styles.nameRow}>
                         <Text style={styles.peerName} numberOfLines={1}>{activeConv.peer.name}</Text>
@@ -758,7 +887,9 @@ export default function MessagesScreen() {
                           <BadgeCheck size={14} color="#3897f0" strokeWidth={2.2} />
                         ) : null}
                       </View>
-                      <Text style={styles.peerHandle} numberOfLines={1}>@{activeConv.peer.handle}</Text>
+                      <Text style={styles.peerHandle} numberOfLines={1}>
+                        @{activeConv.peer.handle}{activeConv.peerOnline ? ' · 在线' : ''}
+                      </Text>
                     </View>
                   </Pressable>
                 </View>
@@ -766,8 +897,13 @@ export default function MessagesScreen() {
                 <ScrollView
                   ref={scrollRef}
                   showsVerticalScrollIndicator={false}
-                  style={styles.msgScroll}
-                  contentContainerStyle={styles.msgContent}>
+                  style={[styles.msgScroll, !threadReady && messages.length > 0 && { opacity: 0 }]}
+                  contentContainerStyle={styles.msgContent}
+                  onContentSizeChange={() => {
+                    if (pendingSnapConvRef.current != null && pendingSnapConvRef.current === activeId && messages.length > 0) {
+                      scrollRef.current?.scrollToEnd({ animated: false });
+                    }
+                  }}>
                   {hasMoreHistory && messages.length > 0 ? (
                     <Pressable
                       testID="uc-dm-load-older"
@@ -862,7 +998,7 @@ export default function MessagesScreen() {
                                     testID="uc-dm-img-msg"
                                     onPress={() => setLightboxUri(uri)}
                                     style={styles.chatImgWrap}>
-                                    <Image source={{ uri }} style={styles.chatImg} resizeMode="cover" />
+                                    <Image source={{ uri }} style={styles.chatImg} resizeMode="cover" fadeDuration={0} />
                                   </Pressable>
                                 ) : null;
                               }
@@ -995,7 +1131,7 @@ export default function MessagesScreen() {
                       disabled={quotaBlocked || !draft.trim() || sending}
                       style={[styles.sendBtn, (quotaBlocked || !draft.trim() || sending) && { opacity: 0.35 }]}
                       accessibilityLabel="发送">
-                      <ArtSendIcon size={17} color={colors.primaryForeground} />
+                      <ArrowUp size={17} strokeWidth={2.4} color={colors.primaryForeground} />
                     </Pressable>
                   </View>
                 </View>
@@ -1176,7 +1312,7 @@ const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: colors.background },
   shellWide: { flexDirection: 'row' },
 
-  listPaneBase: { gap: 14, minWidth: 0 },
+  listPaneBase: { gap: 10, minWidth: 0, backgroundColor: colors.card },
   listPaneNarrow: { flex: 1 },
   listPaneWide: {
     width: 348,
@@ -1221,13 +1357,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.destructive,
+    backgroundColor: colors.elevated,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
   },
   tabBadgeText: {
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: '700',
-    color: '#ffffff',
+    fontWeight: '600',
+    color: colors.foreground,
     fontVariant: ['tabular-nums'],
   },
   modeTabIndicatorSlot: {
@@ -1243,15 +1381,67 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.primary,
   },
 
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingTop: 2,
+  },
   searchWrap: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     height: 38,
-    marginHorizontal: 16,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: 10,
     backgroundColor: colors.input,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  newDmBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: colors.elevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  filterChips: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  filterChip: {
+    height: 28,
+    paddingHorizontal: 12,
+    borderRadius: radius.full,
+    backgroundColor: colors.elevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  filterChipOn: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.mutedForeground,
+    fontVariant: ['tabular-nums'],
+  },
+  filterChipTextOn: {
+    color: colors.primaryForeground,
   },
   searchInput: {
     flex: 1,
@@ -1269,19 +1459,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 18,
+    marginHorizontal: 10,
+    paddingHorizontal: 10,
     paddingVertical: 10,
+    borderRadius: 12,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   convRowActive: {
     backgroundColor:
       Platform.OS === 'web' ? ('var(--uc-dm-active-bg, rgba(255,255,255,0.065))' as any) : colors.elevated,
   },
+  avatarWrap: { position: 'relative', flexShrink: 0 },
+  onlineDot: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: colors.primary,
+    borderWidth: 2,
+    borderColor: colors.card,
+  },
+  onlineDotSm: {
+    position: 'absolute',
+    right: -1,
+    bottom: -1,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.primary,
+    borderWidth: 2,
+    borderColor: colors.card,
+  },
   convMeta: { flex: 1, minWidth: 0, gap: 4 },
-  convTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  convTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
   convName: {
-    fontSize: 14.5,
+    fontSize: 14,
     lineHeight: 19,
     fontWeight: '500',
     letterSpacing: -0.1,
@@ -1290,7 +1505,8 @@ const styles = StyleSheet.create({
   },
   convNameUnread: { fontWeight: '700' },
   convTime: { fontSize: 12, fontWeight: '400', color: colors.mutedForeground, flexShrink: 0 },
-  convBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  convTimeUnread: { color: colors.foreground, fontWeight: '500' },
+  convBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   convPreview: {
     flex: 1,
     fontSize: 13,
@@ -1300,6 +1516,18 @@ const styles = StyleSheet.create({
   },
   convPreviewUnread: { color: colors.strong, fontWeight: '500' },
   unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.destructive, flexShrink: 0 },
+  unreadDotSm: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.destructive },
+  unreadCountPill: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    backgroundColor: colors.destructive,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  unreadCountText: { fontSize: 11, lineHeight: 13, fontWeight: '700', color: '#fff', fontVariant: ['tabular-nums'] },
 
   emptyList: { paddingVertical: 40, alignItems: 'center', gap: 12 },
   notifSideHint: { paddingVertical: 32, alignItems: 'center', gap: 12 },
@@ -1310,9 +1538,10 @@ const styles = StyleSheet.create({
     height: 68,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     gap: 10,
     paddingHorizontal: 22,
+    backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
@@ -1334,7 +1563,10 @@ const styles = StyleSheet.create({
   },
   peerHandle: { fontSize: 12.5, lineHeight: 16, fontWeight: '400', color: colors.mutedForeground },
 
-  msgScroll: { flex: 1 },
+  msgScroll: {
+    flex: 1,
+    ...(Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as any) : null),
+  },
   msgContent: { paddingHorizontal: 24, paddingVertical: 18, flexGrow: 1 },
   msgEmptyTip: { fontSize: 13.5, fontWeight: '400', color: colors.mutedForeground, textAlign: 'center', paddingVertical: 40 },
   timeDivider: {
@@ -1457,8 +1689,39 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
     paddingHorizontal: 24,
+  },
+  emptyCard: {
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 36,
+    paddingVertical: 32,
+    borderRadius: 20,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    maxWidth: 420,
+    width: '100%',
+  },
+  emptyActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 4,
+  },
+  ghostPillLg: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.elevated,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   emptyCircle: {
     width: 64,

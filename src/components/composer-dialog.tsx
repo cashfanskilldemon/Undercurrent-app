@@ -46,6 +46,7 @@ import { api, API_BASE } from '@/lib/api';
 import { useComposer } from '@/lib/composer';
 import { bumpRefresh } from '@/lib/refresh';
 import { useSession } from '@/lib/session';
+import { readServerSettingsCache } from '@/lib/settings';
 import type { PostItem, Sticker, TrackBrief, UserProfile } from '@/lib/types';
 import { useResource } from '@/lib/use-paged';
 import type { CreatePostPayload, CreateTrackPayload, Meta } from '@/lib/types';
@@ -235,7 +236,7 @@ export function ComposerDialog() {
     setTags(preset.tag ? [preset.tag] : []);
     setImages([]);
     setPoll(null);
-    setQuoted(null);
+    setQuoted(preset.quotedPost ?? null);
     setMusic(null);
     setPlace(null);
     setTool(null);
@@ -250,12 +251,17 @@ export function ComposerDialog() {
     setShowMore(false);
     setShowSchedulePicker(false);
     setShowChannelRow(false);
-    setVisibility('public');
-    setReplyOption('anyone');
+    const priv = readServerSettingsCache().privacy;
+    setVisibility(priv.defaultVisibility);
+    setReplyOption(
+      priv.defaultReplyScope === 'followers' || priv.defaultReplyScope === 'mutual'
+        ? priv.defaultReplyScope
+        : 'anyone',
+    );
     setAiLabel(false);
     setScheduledAt(null);
     setInputH(34);
-  }, [open, seq, preset.channel, preset.tag]);
+  }, [open, seq, preset.channel, preset.tag, preset.quotedPost]);
 
   function toggleTag(tag: string) {
     setTags((prev) =>
@@ -282,6 +288,7 @@ export function ComposerDialog() {
         visibility,
         aiLabel: aiLabel || undefined,
         scheduledAt: scheduledAt ?? undefined,
+        hideCounts: readServerSettingsCache().privacy.defaultHideCounts || undefined,
         commentsDisabled: visibility !== 'private' && replyOption === 'closed' ? true : undefined,
         replyScope: visibility === 'private' || replyOption === 'closed' ? 'anyone' : replyOption,
       };
@@ -316,7 +323,7 @@ export function ComposerDialog() {
         hiddenFrom: extra?.hiddenFrom?.length ? extra.hiddenFrom : undefined,
         aiLabel: extra?.aiLabel ?? (aiLabel || undefined),
         scheduledAt: extra?.scheduledAt ?? (scheduledAt ?? undefined),
-        hideCounts: extra?.hideCounts,
+        hideCounts: extra?.hideCounts ?? (readServerSettingsCache().privacy.defaultHideCounts || undefined),
         commentsDisabled: visibility !== 'private' && replyOption === 'closed' ? true : undefined,
         replyScope: visibility === 'private' || replyOption === 'closed' ? 'anyone' : replyOption,
       };

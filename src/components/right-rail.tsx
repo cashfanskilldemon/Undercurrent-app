@@ -25,7 +25,7 @@ export function RightRail() {
 
   const maxPeople = height < 640 ? 4 : tallH ? 6 : 5;
   const avatarSize = compactH ? 36 : wideRail ? 40 : 38;
-  const bioLines = compactH ? 1 : 2;
+  const bioLines = compactH ? 2 : 3;
   const padTop = compactH ? 14 : 20;
   const padBottom = compactH ? 10 : 16;
   const padLeft = 12;
@@ -196,6 +196,7 @@ export function RightRail() {
         ) : null}
       </View>
 
+      <View style={styles.recCard}>
       <Text style={[styles.title, { fontSize: titleSize, marginBottom: compactH ? 6 : 10 }]}>推荐关注</Text>
       {(rec.loading || feed.loading) && !people.length ? (
         <Text style={styles.hint}>加载中…</Text>
@@ -277,6 +278,7 @@ export function RightRail() {
           </View>
         );
       })}
+      </View>
 
       {/* 参照 Threads 页脚：版权 + 条款 + 隐私政策一行，Cookie 政策另起一行居中 */}
       <View style={[styles.footer, { paddingTop: compactH ? 10 : 16, paddingBottom: 6 }]}>
@@ -413,7 +415,19 @@ const styles = StyleSheet.create({
     height: 44,
     paddingHorizontal: 14,
     borderRadius: radius.full,
-    backgroundColor: colors.input,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 2px rgba(0,0,0,0.03)' } as any) : null),
+  },
+  recCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 2px rgba(0,0,0,0.03)' } as any) : null),
   },
   filterBtn: {
     paddingLeft: 10,

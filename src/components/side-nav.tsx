@@ -150,8 +150,9 @@ export function SideNav() {
   const dmUnread = useDmUnreadCount();
   const { width, height, sideNavWidth } = useBreakpoint();
   const isMessages = pathname.startsWith('/messages') || pathname.startsWith('/notifications');
-  /** 品牌文字标伸到导航右侧空白里；消息页收起为纯图标窄栏（对齐 INS DM） */
-  const showWordmark = width >= 1440 && !isMessages;
+  const isTrackDetail = pathname.startsWith('/track/');
+  /** 品牌文字标伸到导航右侧空白里；消息页与 1440~1679 作品详情收起为纯图标窄栏，避免压住正文 */
+  const showWordmark = width >= 1440 && !isMessages && !(isTrackDetail && width < 1680);
   const compactH = height < 720;
   const navPadTop = Math.max(insets.top, compactH ? 14 : 20);
 
@@ -193,10 +194,10 @@ export function SideNav() {
         </View>
       </Pressable>
 
-      {/* LOGO 旁的菜单：消息页收进 80px 窄栏内（logo 正下方），不溢出压到会话列表 */}
+      {/* LOGO 旁的菜单：无文字标（<1440）或消息页时收进窄栏内，避免越界撞到返回按钮 */}
       <SideMenu
-        left={isMessages ? Math.round((sideNavWidth - 34) / 2) : showWordmark ? sideNavWidth + 134 : sideNavWidth - 14}
-        top={isMessages ? navPadTop + 50 : navPadTop + 5}
+        left={showWordmark ? sideNavWidth + 134 : Math.round((sideNavWidth - 34) / 2)}
+        top={showWordmark ? navPadTop + 5 : navPadTop + 50}
       />
 
       <View style={styles.menuArea}>
@@ -315,16 +316,18 @@ const styles = StyleSheet.create({
   },
   badge: {
     position: 'absolute',
-    top: -5,
-    right: -7,
+    top: -4,
+    right: -6,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
     backgroundColor: colors.destructive,
+    borderWidth: 1.5,
+    borderColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
-  badgeText: { fontSize: 10, lineHeight: 14, fontWeight: '700', color: '#fff' },
+  badgeText: { fontSize: 10, lineHeight: 12, fontWeight: '700', color: '#fff', fontVariant: ['tabular-nums'] },
   composeWrap: { width: COLLAPSED_WIDTH, alignItems: 'flex-start', marginBottom: 4 },
 });

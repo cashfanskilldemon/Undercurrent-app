@@ -1,23 +1,22 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
+  AlignLeft,
   ArrowLeft,
   BadgeCheck,
   Bookmark,
   Disc3,
-  Heart,
+  Folder,
+  FolderPlus,
   LayoutGrid,
   Link2,
-  MessageCircle,
   Pencil,
-  Play,
+  Settings,
   Share2,
   Trash2,
 } from 'lucide-react-native';
-import { createElement, useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
-  Image,
   Linking,
   Modal,
   Platform,
@@ -33,113 +32,43 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
+import { AddToCollectionModal, CreateCollectionModal } from '@/components/collection-card';
 import { FollowListSheet } from '@/components/follow-list';
 import { HighlightCircle } from '@/components/highlight-circle';
+import { confirmDanger } from '@/components/moderation-modals';
+import { PostCard } from '@/components/post-card';
+import { PostGridTile } from '@/components/post-grid';
+import { ProfileMusicSection } from '@/components/profile-music';
 import { RegionPicker } from '@/components/region-picker';
+import { FolderNameModal, showActionToast } from '@/components/save-folder-modal';
 import { StoryCreatorModal } from '@/components/story-creator';
 import { StoryViewerModal } from '@/components/story-viewer';
+import { UploadTrackModal } from '@/components/upload-track-modal';
 import { pickAndUploadAvatar } from '@/lib/avatar-upload';
-import { colors, hueColor, hueText, radius, space, type } from '@/constants/theme';
-import { API_BASE, api } from '@/lib/api';
-import { assetUrl, formatCount } from '@/lib/format';
+import { colors, radius, space, type } from '@/constants/theme';
+import { api } from '@/lib/api';
+import { formatCount } from '@/lib/format';
+import { useAudioPlayer } from '@/lib/player';
+import { bumpRefresh } from '@/lib/refresh';
 import { useSession } from '@/lib/session';
-import type { Paged, PostItem, StoryItem, TrackItem, UserLink, UserProfile } from '@/lib/types';
+import type {
+  CollectionItem,
+  Meta,
+  Paged,
+  PostItem,
+  SaveFoldersPayload,
+  StoryItem,
+  TrackItem,
+  UserLink,
+  UserProfile,
+} from '@/lib/types';
 import { useResource } from '@/lib/use-paged';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
-type ProfileTab = 'posts' | 'tracks' | 'saved';
+type ProfileTab = 'media' | 'text' | 'music' | 'saved';
 
-type Tile = {
-  key: string;
-  spacer?: boolean;
-  image: string | null;
-  /** 视频帖：网格里用静音 video 出首帧 + 播放角标 */
-  video: string | null;
-  hue: number;
-  glyph: string;
-  /** 纯文字帖的正文，网格里直接显示摘要，比单个首字好认 */
-  text?: string;
-  likes: number;
-  comments: number;
-  onPress: () => void;
-};
-
-function imageUri(file?: string | null): string | null {
-  const u = assetUrl(file);
-  if (!u) return null;
-  // /img/… 是前端 public 里的资源，直接用相对路径；后端静态目录（/post-images、/avatars…）要拼 API_BASE
-  if (u.startsWith('/img/')) return u;
-  return u.startsWith('http') ? u : `${API_BASE}${u}`;
-}
-
-function GridTile({ tile, index }: { tile: Tile; index: number }) {
-  const [failed, setFailed] = useState(false);
-  const showImage = tile.image && !failed;
-  const showVideo = Boolean(tile.video) && !showImage;
-  return (
-    <Pressable
-      testID="profile-tile"
-      onPress={tile.onPress}
-      style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
-      {showVideo ? (
-        Platform.OS === 'web' ? (
-          <View style={[StyleSheet.absoluteFill, styles.videoBox]}>
-            {createElement('video', {
-              /* #t=0.5 让浏览器渲染第 0.5 秒的画面当封面，不然只有黑屏 */
-              src: `${tile.video}#t=0.5`,
-              muted: true,
-              playsInline: true,
-              preload: 'auto',
-              style: { width: '100%', height: '100%', objectFit: 'cover' } as any,
-            })}
-            <View style={styles.videoBadge}>
-              <Play size={13} color="#fff" strokeWidth={0} fill="#fff" />
-            </View>
-          </View>
-        ) : (
-          <View style={[StyleSheet.absoluteFill, styles.videoBox, styles.tileFallback]}>
-            <Play size={24} color="#fff" strokeWidth={0} fill="#fff" />
-          </View>
-        )
-      ) : showImage ? (
-        <Image
-          source={{ uri: tile.image! }}
-          style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            styles.tileFallback,
-            { backgroundColor: hueColor(tile.hue, 32, 22 + (index % 4) * 5) },
-          ]}>
-          {tile.text ? (
-            <Text style={styles.tileText} numberOfLines={4}>
-              {tile.text}
-            </Text>
-          ) : (
-            <Text style={[styles.tileGlyph, { color: hueText(tile.hue) }]}>
-              {tile.glyph.slice(0, 1)}
-            </Text>
-          )}
-        </View>
-      )}
-      {Platform.OS === 'web' ? (
-        <View testID="profile-tile-overlay" style={styles.tileOverlay}>
-          <View style={styles.tileStat}>
-            <Heart size={15} color="#fff" strokeWidth={2} fill="#fff" />
-            <Text style={styles.tileStatText}>{formatCount(tile.likes)}</Text>
-          </View>
-          <View style={styles.tileStat}>
-            <MessageCircle size={15} color="#fff" strokeWidth={2} fill="#fff" />
-            <Text style={styles.tileStatText}>{formatCount(tile.comments)}</Text>
-          </View>
-        </View>
-      ) : null}
-    </Pressable>
-  );
+function isMediaPost(p: PostItem): boolean {
+  return Boolean(p.image || (p.images && p.images.length > 0) || (p.videos && p.videos.length > 0));
 }
 
 function Stat({
@@ -543,18 +472,37 @@ export default function MeScreen() {
   const router = useRouter();
   const { wide } = useBreakpoint();
   const { userId } = useSession();
-  const [tab, setTab] = useState<ProfileTab>('posts');
+  const { current: playingTrack } = useAudioPlayer();
+
+  const [tab, setTab] = useState<ProfileTab>('media');
   const [editing, setEditing] = useState(false);
   /** 粉丝 / 关注弹窗 */
   const [followSheet, setFollowSheet] = useState<'followers' | 'following' | null>(null);
   /** 日常浏览与新建弹层 */
   const [storyViewer, setStoryViewer] = useState<{ stories: StoryItem[]; title: string } | null>(null);
   const [creatingStory, setCreatingStory] = useState(false);
+  /** 音乐 Tab 弹窗 */
+  const [createColKind, setCreateColKind] = useState<'playlist' | 'album' | null>(null);
+  const [uploadTrackOpen, setUploadTrackOpen] = useState(false);
+  const [addTrackTarget, setAddTrackTarget] = useState<TrackItem | null>(null);
+  /** 收藏 Tab 分类状态（0 = 默认「收藏夹」） */
+  const [activeFolderId, setActiveFolderId] = useState<number>(0);
+  const [folderModal, setFolderModal] = useState<
+    { mode: 'create' | 'rename'; folderId?: number; initialName?: string } | null
+  >(null);
 
   const profile = useResource<UserProfile>(userId == null ? null : `/api/users/${userId}`, { refreshOnBump: true });
-  const posts = useResource<Paged<PostItem>>(userId == null ? null : `/api/posts?author=${userId}&size=50`, { refreshOnBump: true });
-  const savedRes = useResource<PostItem[]>(userId == null ? null : '/api/posts/candidates?tab=saved&limit=100', { refreshOnBump: true });
+  const posts = useResource<Paged<PostItem>>(userId == null ? null : `/api/posts?author=${userId}&size=100`, { refreshOnBump: true });
   const tracks = useResource<Paged<TrackItem>>(userId == null ? null : `/api/tracks?artistId=${userId}&size=50`, { refreshOnBump: true });
+  const likedTracksRes = useResource<TrackItem[]>(userId == null ? null : '/api/tracks/liked?limit=50', { refreshOnBump: true });
+  const myColsRes = useResource<CollectionItem[]>(userId == null ? null : '/api/collections?mine=true&limit=50', { refreshOnBump: true });
+  const savedColsRes = useResource<CollectionItem[]>(userId == null ? null : '/api/collections?saved=true&limit=50', { refreshOnBump: true });
+  const foldersRes = useResource<SaveFoldersPayload>(userId == null ? null : '/api/saves/folders', { refreshOnBump: true });
+  const savedPostsRes = useResource<PostItem[]>(
+    userId == null ? null : `/api/saves/posts?folderId=${activeFolderId}&limit=100`,
+    { refreshOnBump: true },
+  );
+  const meta = useResource<Meta>('/api/meta');
   const stories = useResource<StoryItem[]>(userId == null ? null : `/api/stories?userId=${userId}`, { refreshOnBump: true });
 
   const mounted = useRef(false);
@@ -566,11 +514,45 @@ export default function MeScreen() {
       }
       profile.reload(true);
       posts.reload(true);
-      savedRes.reload(true);
       tracks.reload(true);
+      likedTracksRes.reload(true);
+      myColsRes.reload(true);
+      savedColsRes.reload(true);
+      foldersRes.reload(true);
+      savedPostsRes.reload(true);
       stories.reload(true);
-    }, [profile.reload, posts.reload, savedRes.reload, tracks.reload, stories.reload]),
+    }, [
+      profile.reload,
+      posts.reload,
+      tracks.reload,
+      likedTracksRes.reload,
+      myColsRes.reload,
+      savedColsRes.reload,
+      foldersRes.reload,
+      savedPostsRes.reload,
+      stories.reload,
+    ]),
   );
+
+  const myPosts = posts.data?.list ?? [];
+  const mediaPosts = useMemo(() => myPosts.filter(isMediaPost), [myPosts]);
+  const textPosts = useMemo(() => myPosts.filter((p) => !isMediaPost(p)), [myPosts]);
+  const myTracks = tracks.data?.list ?? [];
+  const likedTracks = likedTracksRes.data ?? [];
+  const myCols = myColsRes.data ?? [];
+  const myAlbums = useMemo(() => myCols.filter((c) => c.kind === 'album'), [myCols]);
+  const myPlaylists = useMemo(() => myCols.filter((c) => c.kind === 'playlist'), [myCols]);
+  const savedCols = savedColsRes.data ?? [];
+  const genres = useMemo(
+    () => ['全部', ...(meta.data?.genres ?? []).filter((g) => g !== '全部')],
+    [meta.data?.genres],
+  );
+
+  const defaultCount = foldersRes.data?.defaultCount ?? 0;
+  const customFolders = foldersRes.data?.folders ?? [];
+  const activeFolder = activeFolderId > 0 ? customFolders.find((f) => f.id === activeFolderId) ?? null : null;
+  const activeFolderLabel = activeFolder ? activeFolder.name : '收藏夹';
+  const savedPosts = savedPostsRes.data ?? [];
 
   if (userId == null) {
     return (
@@ -594,56 +576,6 @@ export default function MeScreen() {
   }
 
   const me = profile.data;
-  const myPosts = posts.data?.list ?? [];
-  const savedPosts = savedRes.data ?? [];
-  const myTracks = tracks.data?.list ?? [];
-
-  let tiles: Tile[] = [];
-  if (tab === 'tracks') {
-    tiles = myTracks.map((t, i) => ({
-      key: `track-${t.id}`,
-      image: imageUri(t.cover),
-      video: null,
-      hue: t.artist?.hue ?? 122,
-      glyph: t.title || '作',
-      likes: t.likes,
-      comments: t.comments,
-      onPress: () => router.push(`/track/${t.id}`),
-    }));
-  } else {
-    const source = tab === 'saved' ? savedPosts : myPosts;
-    tiles = source.map((t) => ({
-      key: `${tab}-${t.id}`,
-      image: imageUri(t.image || t.images?.[0] || t.attachment?.track?.cover),
-      video: imageUri(t.videos?.[0]),
-      hue: t.author.hue,
-      glyph: t.body || '贴',
-      text: t.body?.trim() || undefined,
-      likes: t.likes,
-      comments: t.repliesCount,
-      onPress: () => router.push(`/post/${t.id}`),
-    }));
-  }
-
-  const rem = tiles.length % 3;
-  const gridTiles: Tile[] =
-    rem === 0
-      ? tiles
-      : [
-          ...tiles,
-          ...Array.from({ length: 3 - rem }, (_, i) => ({
-            key: `spacer-${i}`,
-            spacer: true,
-            image: null,
-            video: null,
-            hue: 0,
-            glyph: '',
-            likes: 0,
-            comments: 0,
-            onPress: () => {},
-          })),
-        ];
-
   const myStories = stories.data ?? [];
   const groupMap = new Map<string, StoryItem[]>();
   for (const s of myStories) {
@@ -666,152 +598,388 @@ export default function MeScreen() {
     }).catch(() => {});
   };
 
+  const deleteActiveFolder = () => {
+    if (!activeFolder) return;
+    confirmDanger(
+      '删除收藏分类',
+      `确定删除分类「${activeFolder.name}」吗？里面的内容不会丢失，会自动归回默认「收藏夹」。`,
+      async () => {
+        try {
+          await api.delete(`/api/saves/folders/${activeFolder.id}`);
+          setActiveFolderId(0);
+          bumpRefresh();
+          foldersRes.reload(true);
+          savedPostsRes.reload(true);
+          showActionToast('已删除分类，内容已归回「收藏夹」');
+        } catch (e) {
+          showActionToast(e instanceof Error ? e.message : '删除失败');
+        }
+      },
+    );
+  };
+
   const tabItems: { key: ProfileTab; label: string; Icon: typeof LayoutGrid }[] = [
-    { key: 'posts', label: '帖子', Icon: LayoutGrid },
-    { key: 'tracks', label: '作品', Icon: Disc3 },
+    { key: 'media', label: '图视频', Icon: LayoutGrid },
+    { key: 'text', label: '文字', Icon: AlignLeft },
+    { key: 'music', label: '音乐', Icon: Disc3 },
     { key: 'saved', label: '收藏', Icon: Bookmark },
   ];
 
+  // 非 Web 端图视频三列补齐行
+  const mediaRows: (PostItem | null)[][] = [];
+  if (Platform.OS !== 'web') {
+    for (let i = 0; i < mediaPosts.length; i += 3) {
+      const row: (PostItem | null)[] = mediaPosts.slice(i, i + 3);
+      while (row.length < 3) row.push(null);
+      mediaRows.push(row);
+    }
+  }
+
   return (
     <View style={styles.screen}>
-      <FlatList
+      <ScrollView
         showsVerticalScrollIndicator={false}
-        data={gridTiles}
-        numColumns={3}
-        keyExtractor={(item) => item.key}
-        renderItem={({ item, index }) =>
-          item.spacer ? <View style={styles.tileSpacer} /> : <GridTile tile={item} index={index} />
-        }
-        columnWrapperStyle={styles.tileRow}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
-        ListHeaderComponent={
-          <View>
-            <View style={[styles.profile, { paddingTop: wide ? 40 : insets.top + 16 }]}>
-              <View style={[styles.identity, !wide && styles.identityCompact]}>
-                <Avatar name={me?.name ?? '我'} hue={me?.hue ?? 122} avatar={me?.avatar} size={wide ? 160 : 96} />
-                <View style={[styles.identityMain, !wide && styles.identityMainCompact]}>
-                  <View style={styles.nameRow}>
-                    <Text style={styles.name} numberOfLines={1}>
-                      {me?.name ?? `用户 #${userId}`}
-                    </Text>
-                    {me?.verified ? (
-                      <BadgeCheck size={22} color="#3897f0" strokeWidth={2} />
-                    ) : null}
-                  </View>
-                  <Text style={styles.handle}>@{me?.handle ?? ''}</Text>
-                  <View style={styles.stats}>
-                    <Stat num={me?.posts ?? 0} label="帖子" onPress={() => setTab('posts')} />
-                    <Stat num={me?.followers ?? 0} label="粉丝" onPress={() => setFollowSheet('followers')} />
-                    <Stat num={me?.following ?? 0} label="关注" onPress={() => setFollowSheet('following')} />
-                  </View>
-                  {me?.bio ? <Text style={styles.bio}>{me.bio}</Text> : null}
-                  {me?.role || me?.city ? (
-                    <Text style={styles.roleCity}>
-                      {[me?.role, me?.city].filter(Boolean).join(' · ')}
-                    </Text>
-                  ) : null}
-                  {me?.links?.map((link) => (
-                    <Pressable
-                      key={link.id}
-                      onPress={() => Linking.openURL(link.url)}
-                      style={styles.linkRow}
-                      hitSlop={4}>
-                      <Link2 size={14} color={colors.mutedForeground} />
-                      <Text style={styles.linkText} numberOfLines={1}>
-                        {link.title || link.url}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
+        contentContainerStyle={{ paddingBottom: insets.bottom + (playingTrack ? 104 : 44) }}>
+        <View style={[styles.profile, { paddingTop: wide ? 40 : insets.top + 16 }]}>
+          <View style={[styles.identity, !wide && styles.identityCompact]}>
+            <Avatar name={me?.name ?? '我'} hue={me?.hue ?? 122} avatar={me?.avatar} size={wide ? 160 : 96} />
+            <View style={[styles.identityMain, !wide && styles.identityMainCompact]}>
+              <View style={styles.nameRow}>
+                <Text style={styles.name} numberOfLines={1}>
+                  {me?.name ?? `用户 #${userId}`}
+                </Text>
+                {me?.verified ? <BadgeCheck size={22} color="#3897f0" strokeWidth={2} /> : null}
               </View>
-
-              <View style={styles.actions}>
-                <Pressable
-                  testID="profile-edit"
-                  onPress={() => setEditing(true)}
-                  disabled={!me}
-                  style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
-                  <Pencil size={16} color={colors.foreground} strokeWidth={1.9} />
-                  <Text style={styles.actionText}>编辑主页</Text>
-                </Pressable>
-                <Pressable
-                  testID="profile-share"
-                  onPress={share}
-                  style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
-                  <Share2 size={16} color={colors.foreground} strokeWidth={1.9} />
-                  <Text style={styles.actionText}>分享主页</Text>
-                </Pressable>
+              <Text style={styles.handle}>@{me?.handle ?? ''}</Text>
+              <View style={styles.stats}>
+                <Stat num={me?.posts ?? 0} label="帖子" onPress={() => setTab('media')} />
+                <Stat num={me?.followers ?? 0} label="粉丝" onPress={() => setFollowSheet('followers')} />
+                <Stat num={me?.following ?? 0} label="关注" onPress={() => setFollowSheet('following')} />
               </View>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.highlights}
-                contentContainerStyle={styles.highlightsContent}>
-                {storyGroups.map((g) => {
-                  const latest = g.items[g.items.length - 1];
-                  const cover = latest?.mediaKind === 'image' ? latest.mediaUrl : me?.avatar;
-                  return (
-                    <HighlightCircle
-                      key={g.title}
-                      testID={`profile-story-${g.title}`}
-                      label={g.title}
-                      name={me?.name ?? '我'}
-                      hue={me?.hue ?? 122}
-                      cover={cover}
-                      onPress={() =>
-                        g.items.length > 0
-                          ? setStoryViewer({ stories: g.items, title: g.title })
-                          : setCreatingStory(true)
-                      }
-                    />
-                  );
-                })}
-                <HighlightCircle
-                  testID="profile-story-add"
-                  variant="add"
-                  label="新建"
-                  onPress={() => setCreatingStory(true)}
-                />
-              </ScrollView>
-            </View>
-
-            <View style={styles.tabs}>
-              {tabItems.map(({ key, label, Icon }) => (
+              {me?.bio ? <Text style={styles.bio}>{me.bio}</Text> : null}
+              {me?.role || me?.city ? (
+                <Text style={styles.roleCity}>{[me?.role, me?.city].filter(Boolean).join(' · ')}</Text>
+              ) : null}
+              {me?.links?.map((link) => (
                 <Pressable
-                  key={key}
-                  testID={`profile-tab-${key}`}
-                  onPress={() => setTab(key)}
-                  style={styles.tab}>
-                  <Icon
-                    size={20}
-                    strokeWidth={tab === key ? 2.2 : 1.8}
-                    color={tab === key ? colors.strong : colors.mutedForeground}
-                  />
-                  <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
-                  {tab === key ? <View style={styles.tabBar} /> : null}
+                  key={link.id}
+                  onPress={() => Linking.openURL(link.url)}
+                  style={styles.linkRow}
+                  hitSlop={4}>
+                  <Link2 size={14} color={colors.mutedForeground} />
+                  <Text style={styles.linkText} numberOfLines={1}>
+                    {link.title || link.url}
+                  </Text>
                 </Pressable>
               ))}
             </View>
+          </View>
 
-            {tiles.length === 0 ? (
-              <View style={styles.empty}>
-                {profile.error || posts.error || tracks.error ? (
-                  <Text style={styles.emptyText}>
-                    {profile.error ?? posts.error ?? tracks.error ?? '加载失败'}
-                  </Text>
-                ) : profile.loading || posts.loading || tracks.loading ? (
-                  <ActivityIndicator color={colors.mutedForeground} />
-                ) : (
-                  <Text style={styles.emptyText}>
-                    {tab === 'posts' ? '还没有发过帖子' : tab === 'tracks' ? '还没有上传作品' : '还没有收藏帖子'}
-                  </Text>
-                )}
-              </View>
+          <View style={styles.actions}>
+            <Pressable
+              testID="profile-edit"
+              onPress={() => setEditing(true)}
+              disabled={!me}
+              style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
+              <Pencil size={16} color={colors.foreground} strokeWidth={1.9} />
+              <Text style={styles.actionText}>编辑主页</Text>
+            </Pressable>
+            <Pressable
+              testID="profile-share"
+              onPress={share}
+              style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
+              <Share2 size={16} color={colors.foreground} strokeWidth={1.9} />
+              <Text style={styles.actionText}>分享主页</Text>
+            </Pressable>
+            {!wide ? (
+              <Pressable
+                testID="profile-settings"
+                onPress={() => router.push('/settings')}
+                accessibilityLabel="设置与外观"
+                style={({ pressed }) => [styles.actionIconBtn, pressed && styles.pressed]}>
+                <Settings size={18} color={colors.foreground} strokeWidth={1.9} />
+              </Pressable>
             ) : null}
           </View>
-        }
-      />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.highlights}
+            contentContainerStyle={styles.highlightsContent}>
+            {storyGroups.map((g) => {
+              const latest = g.items[g.items.length - 1];
+              const cover = latest?.mediaKind === 'image' ? latest.mediaUrl : me?.avatar;
+              return (
+                <HighlightCircle
+                  key={g.title}
+                  testID={`profile-story-${g.title}`}
+                  label={g.title}
+                  name={me?.name ?? '我'}
+                  hue={me?.hue ?? 122}
+                  cover={cover}
+                  onPress={() =>
+                    g.items.length > 0
+                      ? setStoryViewer({ stories: g.items, title: g.title })
+                      : setCreatingStory(true)
+                  }
+                />
+              );
+            })}
+            <HighlightCircle
+              testID="profile-story-add"
+              variant="add"
+              label="新建"
+              onPress={() => setCreatingStory(true)}
+            />
+          </ScrollView>
+        </View>
+
+        {/* 从左到右纯图标：图视频 | 文字 | 音乐 | 收藏 */}
+        <View style={styles.tabsOuter}>
+          <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="主页栏目">
+            {tabItems.map(({ key, label, Icon }) => {
+              const active = tab === key;
+              return (
+                <Pressable
+                  key={key}
+                  testID={`profile-tab-${key}`}
+                  accessibilityRole="tab"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected: active }}
+                  {...(Platform.OS === 'web' ? ({ title: label } as any) : null)}
+                  onPress={() => setTab(key)}
+                  style={styles.tab}>
+                  <Icon
+                    size={18}
+                    strokeWidth={active ? 2.2 : 1.75}
+                    color={active ? colors.strong : colors.mutedForeground}
+                  />
+                  <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
+                  {active ? <View style={styles.tabBar} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* 1. 图视频：参照探索页 5 列竖版网格（窄屏自动降列） */}
+        {tab === 'media' ? (
+          mediaPosts.length === 0 ? (
+            <View style={styles.empty}>
+              {posts.loading ? (
+                <ActivityIndicator color={colors.mutedForeground} />
+              ) : posts.error ? (
+                <Text style={styles.emptyText}>{posts.error}</Text>
+              ) : (
+                <Text style={styles.emptyText}>还没有发布过图片或视频动态</Text>
+              )}
+            </View>
+          ) : Platform.OS === 'web' ? (
+            <View testID="uc-profile-media-grid" style={styles.mediaGridWeb}>
+              {mediaPosts.map((p, i) => (
+                <PostGridTile
+                  key={p.id}
+                  post={p}
+                  index={i}
+                  aspectRatio={5 / 7}
+                  onPress={() => router.push(`/post/${p.id}`)}
+                />
+              ))}
+            </View>
+          ) : (
+            <View style={{ paddingTop: 8 }}>
+              {mediaRows.map((row, ri) => (
+                <View key={ri} style={styles.tileRow}>
+                  {row.map((p, ci) =>
+                    p ? (
+                      <PostGridTile
+                        key={p.id}
+                        post={p}
+                        index={ri * 3 + ci}
+                        aspectRatio={5 / 7}
+                        onPress={() => router.push(`/post/${p.id}`)}
+                      />
+                    ) : (
+                      <View key={`sp-${ci}`} style={styles.tileSpacer} />
+                    ),
+                  )}
+                </View>
+              ))}
+            </View>
+          )
+        ) : null}
+
+        {/* 2. 文字：可读单列帖子流 */}
+        {tab === 'text' ? (
+          <View style={styles.feedCol}>
+            {textPosts.length === 0 ? (
+              <View style={styles.empty}>
+                {posts.loading ? (
+                  <ActivityIndicator color={colors.mutedForeground} />
+                ) : posts.error ? (
+                  <Text style={styles.emptyText}>{posts.error}</Text>
+                ) : (
+                  <Text style={styles.emptyText}>还没有发布过纯文字动态</Text>
+                )}
+              </View>
+            ) : (
+              textPosts.map((p) => <PostCard key={p.id} post={p} editorial />)
+            )}
+          </View>
+        ) : null}
+
+        {/* 3. 音乐：自己的作品/专辑 + 自建歌单 + 收藏的专辑/歌单 + 喜欢的单曲 */}
+        {tab === 'music' ? (
+          <ProfileMusicSection
+            isSelf
+            wide={wide}
+            tracks={myTracks}
+            albums={myAlbums}
+            playlists={myPlaylists}
+            savedCollections={savedCols}
+            likedTracks={likedTracks}
+            loading={tracks.loading || myColsRes.loading || savedColsRes.loading}
+            onCreateCollection={(kind) => setCreateColKind(kind)}
+            onUploadTrack={() => setUploadTrackOpen(true)}
+            onAddTrackToCollection={(t) => setAddTrackTarget(t)}
+          />
+        ) : null}
+
+        {/* 4. 收藏：默认「收藏夹」，支持自定义创建 / 重命名 / 删除分类 */}
+        {tab === 'saved' ? (
+          <View style={styles.savedWrap}>
+            <View style={styles.folderBar}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.folderChipRow}
+                accessibilityRole="tablist"
+                accessibilityLabel="收藏分类">
+                <Pressable
+                  testID="profile-save-folder-0"
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: activeFolderId === 0 }}
+                  onPress={() => setActiveFolderId(0)}
+                  style={[styles.folderChip, activeFolderId === 0 && styles.folderChipActive]}>
+                  <Folder
+                    size={13}
+                    strokeWidth={2}
+                    color={activeFolderId === 0 ? colors.primaryForeground : colors.foreground}
+                  />
+                  <Text
+                    style={[
+                      styles.folderChipText,
+                      activeFolderId === 0 && styles.folderChipTextActive,
+                    ]}>
+                    收藏夹 {defaultCount > 0 ? defaultCount : ''}
+                  </Text>
+                </Pressable>
+
+                {customFolders.map((f) => {
+                  const active = activeFolderId === f.id;
+                  return (
+                    <Pressable
+                      key={f.id}
+                      testID={`profile-save-folder-${f.id}`}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setActiveFolderId(f.id)}
+                      style={[styles.folderChip, active && styles.folderChipActive]}>
+                      <Text
+                        style={[styles.folderChipText, active && styles.folderChipTextActive]}
+                        numberOfLines={1}>
+                        {f.name}
+                        {f.count > 0 ? ` ${f.count}` : ''}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+
+                <Pressable
+                  testID="profile-save-folder-add"
+                  onPress={() => setFolderModal({ mode: 'create' })}
+                  style={styles.folderAddChip}
+                  accessibilityLabel="新建收藏分类">
+                  <FolderPlus size={14} strokeWidth={2} color={colors.strong} />
+                  <Text style={styles.folderAddText}>新建分类</Text>
+                </Pressable>
+              </ScrollView>
+            </View>
+
+            {activeFolder ? (
+              <View style={styles.folderMetaBar}>
+                <View style={styles.folderMetaLeft}>
+                  <Folder size={14} strokeWidth={2} color={colors.mutedForeground} />
+                  <Text style={styles.folderMetaTitle} numberOfLines={1}>{activeFolder.name}</Text>
+                  <Text style={styles.folderMetaCount}>{activeFolder.count} 条</Text>
+                </View>
+                <View style={styles.folderMetaBtns}>
+                  <Pressable
+                    testID="profile-save-folder-rename"
+                    onPress={() =>
+                      setFolderModal({
+                        mode: 'rename',
+                        folderId: activeFolder.id,
+                        initialName: activeFolder.name,
+                      })
+                    }
+                    style={styles.folderMetaBtn}>
+                    <Pencil size={13} strokeWidth={2} color={colors.foreground} />
+                    <Text style={styles.folderMetaBtnText}>重命名</Text>
+                  </Pressable>
+                  <Pressable
+                    testID="profile-save-folder-delete"
+                    onPress={deleteActiveFolder}
+                    style={styles.folderMetaBtn}>
+                    <Trash2 size={13} strokeWidth={2} color={colors.destructive} />
+                    <Text style={[styles.folderMetaBtnText, { color: colors.destructive }]}>删除</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            <View style={styles.feedCol}>
+              {foldersRes.error || savedPostsRes.error ? (
+                <View style={styles.empty}>
+                  <Text style={styles.emptyText}>
+                    {foldersRes.error ?? savedPostsRes.error ?? '加载失败'}
+                  </Text>
+                </View>
+              ) : savedPostsRes.loading && savedPosts.length === 0 ? (
+                <View style={styles.empty}>
+                  <ActivityIndicator color={colors.mutedForeground} />
+                </View>
+              ) : savedPosts.length === 0 ? (
+                <View style={styles.empty}>
+                  <Bookmark size={24} strokeWidth={1.6} color={colors.mutedForeground} />
+                  <Text style={styles.emptyText}>
+                    「{activeFolderLabel}」里还没有收藏内容
+                  </Text>
+                </View>
+              ) : (
+                savedPosts.map((p) => (
+                  <PostCard
+                    key={p.id}
+                    post={p}
+                    editorial
+                    folderLabel={activeFolderLabel}
+                    currentFolderId={activeFolderId}
+                    onFolderChanged={() => {
+                      foldersRes.reload(true);
+                      savedPostsRes.reload(true);
+                    }}
+                    onSavedChange={() => {
+                      foldersRes.reload(true);
+                      savedPostsRes.reload(true);
+                    }}
+                  />
+                ))
+              )}
+            </View>
+          </View>
+        ) : null}
+      </ScrollView>
 
       {editing && me ? (
         <EditProfileModal
@@ -841,9 +1009,7 @@ export default function MeScreen() {
         onAdd={() => setCreatingStory(true)}
         onDeleted={(deletedId) => {
           setStoryViewer((prev) =>
-            prev
-              ? { ...prev, stories: prev.stories.filter((s) => s.id !== deletedId) }
-              : null,
+            prev ? { ...prev, stories: prev.stories.filter((s) => s.id !== deletedId) } : null,
           );
           stories.reload(true);
         }}
@@ -853,6 +1019,51 @@ export default function MeScreen() {
         visible={creatingStory}
         onClose={() => setCreatingStory(false)}
         onCreated={() => stories.reload(true)}
+      />
+
+      <CreateCollectionModal
+        visible={createColKind != null}
+        defaultKind={createColKind ?? 'playlist'}
+        onClose={() => setCreateColKind(null)}
+        onCreated={(created) => {
+          myColsRes.reload(true);
+          router.push(`/collection/${created.id}` as any);
+        }}
+      />
+
+      <UploadTrackModal
+        visible={uploadTrackOpen}
+        genres={genres}
+        onClose={() => setUploadTrackOpen(false)}
+        onCreated={() => {
+          tracks.reload(true);
+          bumpRefresh();
+        }}
+      />
+
+      <AddToCollectionModal
+        trackId={addTrackTarget?.id ?? null}
+        trackTitle={addTrackTarget?.title}
+        onClose={() => setAddTrackTarget(null)}
+        onChanged={() => myColsRes.reload(true)}
+      />
+
+      <FolderNameModal
+        visible={folderModal != null}
+        mode={folderModal?.mode ?? 'create'}
+        folderId={folderModal?.folderId ?? null}
+        initialName={folderModal?.initialName ?? ''}
+        onClose={() => setFolderModal(null)}
+        onDone={(savedFolder) => {
+          foldersRes.reload(true);
+          if (folderModal?.mode === 'create') {
+            setActiveFolderId(savedFolder.id);
+            showActionToast(`已创建分类「${savedFolder.name}」`);
+          } else {
+            showActionToast(`已重命名为「${savedFolder.name}」`);
+          }
+          savedPostsRes.reload(true);
+        }}
       />
     </View>
   );
@@ -886,29 +1097,67 @@ const styles = StyleSheet.create({
   roleCity: { marginTop: 6, fontSize: 14, color: colors.mutedForeground },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   linkText: { fontSize: 14, color: colors.foreground },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 24, width: '100%', maxWidth: 660 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 22, width: '100%', maxWidth: 520 },
   actionBtn: {
     flex: 1,
-    height: 42,
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    borderRadius: 8,
-    backgroundColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
   },
-  actionText: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  actionText: { fontSize: 13.5, fontWeight: '600', color: colors.strong },
+  actionIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pressed: { opacity: 0.6 },
   highlights: { marginTop: 26, width: '100%', maxWidth: 660 },
   highlightsContent: { paddingHorizontal: 4 },
-  tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, marginTop: 22 },
-  tab: { flex: 1, height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, position: 'relative' },
-  tabText: { fontSize: 14, color: colors.mutedForeground },
-  tabTextActive: { color: colors.strong, fontWeight: '700' },
-  tabBar: { position: 'absolute', bottom: -1, left: '22%', width: '56%', height: 2, backgroundColor: colors.strong },
-  tileRow: { gap: 3, paddingHorizontal: 1 },
-  tile: { flex: 1, aspectRatio: 1, marginBottom: 3, backgroundColor: colors.accent, overflow: 'hidden' },
-  tileSpacer: { flex: 1, aspectRatio: 1, marginBottom: 3 },
+  tabsOuter: {
+    width: '100%',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    marginTop: 24,
+  },
+  tabs: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 24,
+    paddingHorizontal: space.lg,
+  },
+  tab: {
+    flex: 1,
+    height: 48,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  tabLabel: { fontSize: 13, fontWeight: '500', color: colors.mutedForeground },
+  tabLabelActive: { fontWeight: '700', color: colors.strong },
+  tabBar: {
+    position: 'absolute',
+    bottom: -1,
+    width: 48,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: colors.strong,
+  },
+  tileRow: { gap: 2, paddingHorizontal: 8 },
+  tile: { flex: 1, aspectRatio: 5 / 7, marginBottom: 2, backgroundColor: colors.accent, overflow: 'hidden' },
+  tileSpacer: { flex: 1, aspectRatio: 5 / 7, marginBottom: 2 },
   tilePressed: { opacity: 0.75 },
   tileFallback: { alignItems: 'center', justifyContent: 'center' },
   tileGlyph: { fontSize: 42, fontWeight: '700' },
@@ -919,7 +1168,7 @@ const styles = StyleSheet.create({
   videoBox: { backgroundColor: '#000', overflow: 'hidden' },
   videoBadge: {
     position: 'absolute', right: 8, top: 8, width: 22, height: 22, borderRadius: 11,
-    backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.68)', alignItems: 'center', justifyContent: 'center',
   },
   tileOverlay: {
     ...StyleSheet.absoluteFill,
@@ -932,8 +1181,107 @@ const styles = StyleSheet.create({
   },
   tileStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   tileStatText: { fontSize: 14, fontWeight: '700', color: '#fff', fontVariant: ['tabular-nums'] },
-  empty: { paddingVertical: 48, alignItems: 'center' },
-  emptyText: { fontSize: 13, color: colors.mutedForeground },
+  empty: { paddingVertical: 52, alignItems: 'center', gap: 10 },
+  emptyText: { fontSize: 13.5, color: colors.mutedForeground },
+  mediaGridWeb: { width: '100%' },
+  feedCol: {
+    width: '100%',
+    maxWidth: 660 + space.lg * 2,
+    alignSelf: 'center',
+    paddingHorizontal: space.lg,
+  },
+  savedWrap: {
+    width: '100%',
+    gap: 8,
+  },
+  folderBar: {
+    width: '100%',
+    maxWidth: 660 + space.lg * 2,
+    alignSelf: 'center',
+    paddingHorizontal: space.lg,
+    paddingTop: 16,
+    paddingBottom: 6,
+  },
+  folderChipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 8,
+  },
+  folderChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.background,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer', flexShrink: 0 } as any) : null),
+  },
+  folderChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  folderChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.foreground,
+    fontVariant: ['tabular-nums'],
+  },
+  folderChipTextActive: {
+    color: colors.primaryForeground,
+    fontWeight: '700',
+  },
+  folderAddChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 13,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.card,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer', flexShrink: 0 } as any) : null),
+  },
+  folderAddText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: colors.strong,
+  },
+  folderMetaBar: {
+    width: '100%',
+    maxWidth: 660,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: space.lg,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  folderMetaLeft: { flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 },
+  folderMetaTitle: { fontSize: 13.5, fontWeight: '700', color: colors.strong },
+  folderMetaCount: { fontSize: 12, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  folderMetaBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  folderMetaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 28,
+    paddingHorizontal: 10,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.card,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  folderMetaBtnText: { fontSize: 12, fontWeight: '600', color: colors.foreground },
   overlay: {
     flex: 1,
     alignItems: 'center',

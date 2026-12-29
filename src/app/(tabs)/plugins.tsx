@@ -147,8 +147,8 @@ export default function PluginsScreen() {
             ) : null}
           </View>
 
-          <View style={styles.topActions}>
-            <View style={styles.searchBox}>
+          <View style={[styles.topActions, !wide && styles.topActionsCompact]}>
+            <View style={[styles.searchBox, !wide && styles.searchBoxCompact]}>
               <Search size={14} strokeWidth={2} color={colors.mutedForeground} />
               <TextInput
                 testID="uc-plugin-search"
@@ -395,19 +395,22 @@ const styles = StyleSheet.create({
   },
   metaPillText: { fontSize: 12, color: colors.mutedForeground, fontWeight: '500' },
 
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', maxWidth: '100%' },
+  topActionsCompact: { width: '100%', justifyContent: 'flex-start' },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     height: 36,
     minWidth: 220,
+    maxWidth: '100%',
     paddingHorizontal: 12,
     borderRadius: radius.full,
     backgroundColor: colors.input,
     borderWidth: 1,
     borderColor: colors.border,
   },
+  searchBoxCompact: { width: '100%', minWidth: 0 },
   searchInput: {
     flex: 1,
     fontSize: 13,

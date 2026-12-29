@@ -106,14 +106,14 @@ export function PostGridTile({
 }
 
 const styles = StyleSheet.create({
-  /* aspectRatio 1 方形 + marginBottom 3：行距=列距（3px），INS 网格同款 */
-  tile: { flex: 1, aspectRatio: 1, marginBottom: 3, backgroundColor: colors.accent, overflow: 'hidden' },
+  /* 默认圆角 10 + marginBottom 2：与探索页网格边框和行距一致（Web CSS 会覆盖 marginBottom） */
+  tile: { flex: 1, aspectRatio: 1, marginBottom: 2, borderRadius: 10, backgroundColor: colors.accent, overflow: 'hidden' },
   pressed: { opacity: 0.75 },
   center: { alignItems: 'center', justifyContent: 'center' },
   videoBox: { backgroundColor: '#000', overflow: 'hidden' },
   badge: {
     position: 'absolute', right: 8, top: 8, width: 22, height: 22, borderRadius: 11,
-    backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.68)', alignItems: 'center', justifyContent: 'center',
   },
   textBox: { paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   text: { fontSize: 13, lineHeight: 19, color: 'rgba(255,255,255,0.92)', textAlign: 'center' },

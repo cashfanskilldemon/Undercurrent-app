@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Play, X } from 'lucide-react-native';
 
 import { colors } from '@/constants/theme';
 import { API_BASE } from '@/lib/api';
+import { readLocalPrefs } from '@/lib/settings';
 import type { PostItem } from '@/lib/types';
 
 type MediaPost = Pick<PostItem, 'image' | 'images' | 'videos' | 'altText'>;
@@ -73,6 +74,9 @@ export function PostMedia({ post }: { post: MediaPost }) {
                     src: uri,
                     controls: true,
                     playsInline: true,
+                    autoPlay: readLocalPrefs().autoplayMutedVideo,
+                    muted: readLocalPrefs().autoplayMutedVideo,
+                    loop: readLocalPrefs().autoplayMutedVideo,
                     preload: 'metadata',
                     onPointerDown: (e: ReactMouseEvent) => e.stopPropagation(),
                     onPointerUp: (e: ReactMouseEvent) => e.stopPropagation(),

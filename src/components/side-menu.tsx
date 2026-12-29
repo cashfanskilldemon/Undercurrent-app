@@ -263,6 +263,7 @@ function Segment({
   if (icon === 'auto') {
     return (
       <Pressable
+        accessibilityLabel="跟随系统主题"
         onPress={onPress}
         style={({ pressed }) => [
           styles.segmentItem,
@@ -276,6 +277,7 @@ function Segment({
   const Icon = icon === 'sun' ? Sun : Moon;
   return (
     <Pressable
+      accessibilityLabel={icon === 'sun' ? '浅色模式' : '深色模式'}
       onPress={onPress}
       style={({ pressed }) => [
         styles.segmentItem,

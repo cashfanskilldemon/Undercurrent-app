@@ -17,6 +17,13 @@ import { restoreAuth, signOut } from '@/lib/auth';
 import { ComposerProvider } from '@/lib/composer';
 import { AudioPlayerProvider } from '@/lib/player';
 import { SessionContext } from '@/lib/session';
+import {
+  applyLocalPrefs,
+  readLocalPrefs,
+  readServerSettingsCache,
+  saveServerSettingsCache,
+  type ServerSettings,
+} from '@/lib/settings';
 import { playCue } from '@/lib/sound';
 import { applyTheme, readThemeChoice } from '@/lib/theme-mode';
 import { setDmUnreadCount, setUnreadCount } from '@/lib/unread';
@@ -30,8 +37,12 @@ const FULLSCREEN_ROUTES = [...AUTH_ROUTES, '/onboarding'];
 export default function RootLayout() {
   // 启动时同步读回上次登录态（Web 存在 localStorage），避免刷新后闪一下登录页
   const [restored] = useState(() => restoreAuth());
-  // 同步恢复主题：渲染前就写好 data-theme，避免刷新先闪一下暗色
-  useState(() => { applyTheme(readThemeChoice()); return true; });
+  // 同步恢复主题与本地偏好：渲染前就写好 data-theme / data-reduce-motion，避免首帧闪烁
+  useState(() => {
+    applyTheme(readThemeChoice());
+    applyLocalPrefs(readLocalPrefs());
+    return true;
+  });
 
   // 登录态：null = 未登录，此时只能停留在 /login
   const [userId, setUserId] = useState<number | null>(restored?.userId ?? null);
@@ -60,6 +71,16 @@ export default function RootLayout() {
     let alive = true;
     let prevNotif: number | null = null;
     let prevDm: number | null = null;
+    api.get<ServerSettings>('/api/users/me/settings')
+      .then((s) => { if (alive && s) saveServerSettingsCache(s); })
+      .catch(() => {});
+    const pushDesktop = (title: string, body: string) => {
+      if (Platform.OS !== 'web' || typeof Notification === 'undefined') return;
+      if (!readServerSettingsCache().notifications.desktopNotify) return;
+      if (Notification.permission === 'granted') {
+        try { new Notification(title, { body }); } catch { /* 忽略受限环境 */ }
+      }
+    };
     const poll = async () => {
       if (Platform.OS === 'web' && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return;
@@ -72,8 +93,14 @@ export default function RootLayout() {
         if (!alive) return;
         const nc = n?.unreadCount ?? 0;
         const mc = m?.count ?? 0;
-        if (prevNotif != null && nc > prevNotif) playCue('dynamic');
-        if (prevDm != null && mc > prevDm) playCue('message');
+        if (prevNotif != null && nc > prevNotif) {
+          playCue('dynamic');
+          pushDesktop('UNDERCURRENT', `你有 ${nc} 条未读互动通知`);
+        }
+        if (prevDm != null && mc > prevDm) {
+          playCue('message');
+          pushDesktop('UNDERCURRENT', `你有 ${mc} 条未读私信`);
+        }
         prevNotif = nc;
         prevDm = mc;
         setUnreadCount(nc);
@@ -153,12 +180,13 @@ export default function RootLayout() {
   const bare = FULLSCREEN_ROUTES.includes(pathname);
   const isPlugins = pathname.startsWith('/plugins');
   const isDiscover = pathname.startsWith('/discover');
+  const isProfile = pathname.startsWith('/me') || pathname.startsWith('/u/');
   const isTracks = pathname.startsWith('/tracks');
   const isTrackDetail = pathname.startsWith('/track/');
   const isMessages = pathname.startsWith('/messages') || pathname.startsWith('/notifications');
   const isPostDetail = pathname.startsWith('/post/');
   // 个人主页 / 他人主页 / 插件库 / 发现页 / 作品页 / 歌词详情页 / 消息页不放通用右栏，给各自专属布局留出完整画布
-  const hideRail = pathname.startsWith('/me') || pathname.startsWith('/u/') || pathname.startsWith('/settings') || isPlugins || isDiscover || isTracks || isTrackDetail || isMessages;
+  const hideRail = isProfile || pathname.startsWith('/settings') || pathname.startsWith('/collection/') || isPlugins || isDiscover || isTracks || isTrackDetail || isMessages;
   const railVisible = xl && !bare && !hideRail;
   // 右栏首次展示后保持挂载，切去 /discover 再回 /home 只切换显隐，避免重建与重复请求
   const [railMounted, setRailMounted] = useState(railVisible);
@@ -177,7 +205,7 @@ export default function RootLayout() {
   /**
    * 中列相对视口尽量居中，同时为中列与右栏之间保留最小呼吸间距（避免 1120–1280 窄桌面上中列贴死右栏）。
    */
-  const centerMax = isDiscover
+  const centerMax = isDiscover || isProfile
     ? exploreMaxWidth
     : isPlugins || isTracks || isTrackDetail || isMessages
       ? pluginsMaxWidth
@@ -242,6 +270,7 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
                 <Stack.Screen name="track/[id]" options={{ headerShown: false }} />
+                <Stack.Screen name="collection/[id]" options={{ headerShown: false }} />
                 <Stack.Screen name="settings" options={{ headerShown: false }} />
               </Stack>
             </View>

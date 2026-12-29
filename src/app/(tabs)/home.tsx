@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 
 import { Avatar } from '@/components/avatar';
 import { PostCard } from '@/components/post-card';
@@ -22,44 +21,20 @@ import { StoryViewerModal } from '@/components/story-viewer';
 import { colors, radius, space } from '@/constants/theme';
 import { useComposer } from '@/lib/composer';
 import { useSession } from '@/lib/session';
+import { readLocalPrefs } from '@/lib/settings';
 import type { PostItem, StoryItem, UserProfile } from '@/lib/types';
 import { usePaged, useResource } from '@/lib/use-paged';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
 type FeedTab = 'for-you' | 'following';
 
-const RING_SIZE = 70;
+const RING_SIZE = 68;
 const RING_AVATAR = 56;
-const RING_STROKE = 3;
 
-/** 渐变 id 必须每次挂载都唯一：重挂载后复用旧 id 会让 react-native-svg 解析到已卸载的 defs（圆环不上色） */
-let ringSeq = 0;
-
-/** Instagram 式「日常动态」头像：彩色渐变圆环 + 内圈留一圈底色间隙 */
+/** 纯黑白单色「日常动态」头像环 + 内圈留底色呼吸间隙 */
 function StoryRing({ name, hue, avatar }: { name: string; hue: number; avatar?: string | null }) {
-  const [gid] = useState(() => `uc-ring-${++ringSeq}`);
-  const r = (RING_SIZE - RING_STROKE) / 2;
   return (
     <View style={styles.storyRingWrap}>
-      <Svg width={RING_SIZE} height={RING_SIZE} style={StyleSheet.absoluteFill}>
-        <Defs>
-          <LinearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
-            <Stop offset="0" stopColor="#4f5bd5" />
-            <Stop offset="0.28" stopColor="#962fbf" />
-            <Stop offset="0.55" stopColor="#d62976" />
-            <Stop offset="0.78" stopColor="#fa7e1e" />
-            <Stop offset="1" stopColor="#feda75" />
-          </LinearGradient>
-        </Defs>
-        <Circle
-          cx={RING_SIZE / 2}
-          cy={RING_SIZE / 2}
-          r={r}
-          stroke={`url(#${gid})`}
-          strokeWidth={RING_STROKE}
-          fill="none"
-        />
-      </Svg>
       <View style={styles.storyInner}>
         <Avatar name={name} hue={hue} avatar={avatar} size={RING_AVATAR} />
       </View>
@@ -73,7 +48,9 @@ export default function HomeScreen() {
   const { wide, centerMaxWidth } = useBreakpoint();
   const { openComposer } = useComposer();
   const { userId } = useSession();
-  const [tab, setTab] = useState<FeedTab>('for-you');
+  const [tab, setTab] = useState<FeedTab>(() =>
+    readLocalPrefs().defaultHomeTab === 'following' ? 'following' : 'for-you',
+  );
 
   // 日常动态横滑：记录滚动位置/视口与内容宽度，决定箭头显示与点击滚动量
   const storiesRef = useRef<ScrollViewInstance>(null);
@@ -145,7 +122,7 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         data={feed.items}
         keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => <PostCard post={item} />}
+        renderItem={({ item }) => <PostCard post={item} standalone />}
         onEndReached={feed.loadMore}
         onEndReachedThreshold={0.5}
         refreshControl={
@@ -165,19 +142,19 @@ export default function HomeScreen() {
                 name={me.data?.name ?? '我'}
                 hue={me.data?.hue ?? 122}
                 avatar={me.data?.avatar}
-                size={38}
+                size={40}
               />
               <Pressable onPress={() => openComposer('post')} style={styles.composerPrompt}>
-                <Text style={styles.composerText}>地下发生了什么？</Text>
+                <Text style={styles.composerText} numberOfLines={1}>地下发生了什么？</Text>
               </Pressable>
-              <Pressable onPress={() => openComposer('post')} hitSlop={6}>
-                <ImagePlus size={18} color={colors.primary} />
+              <Pressable testID="uc-home-composer-icon" onPress={() => openComposer('post')} style={styles.composerIconBtn} hitSlop={4}>
+                <ImagePlus size={20} strokeWidth={1.85} color={colors.foreground} />
               </Pressable>
-              <Pressable onPress={() => openComposer('post', { tag: '求反馈' })} hitSlop={6}>
-                <Tags size={18} color={colors.primary} />
+              <Pressable testID="uc-home-composer-icon" onPress={() => openComposer('post', { tag: '求反馈' })} style={styles.composerIconBtn} hitSlop={4}>
+                <Tags size={20} strokeWidth={1.85} color={colors.foreground} />
               </Pressable>
-              <Pressable onPress={() => openComposer('upload')} hitSlop={6}>
-                <Music2 size={18} color={colors.primary} />
+              <Pressable testID="uc-home-composer-icon" onPress={() => openComposer('upload')} style={styles.composerIconBtn} hitSlop={4}>
+                <Music2 size={20} strokeWidth={1.85} color={colors.foreground} />
               </Pressable>
               <Pressable onPress={() => openComposer('post')} style={styles.postBtn}>
                 <Text style={styles.postBtnText}>新建</Text>
@@ -262,8 +239,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   tabs: {
     flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    marginBottom: 12,
   },
   tab: {
     flex: 1,
@@ -273,18 +251,58 @@ const styles = StyleSheet.create({
     position: 'relative',
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  tabText: { fontSize: 15, fontWeight: '600', color: colors.mutedForeground },
-  tabActive: { fontWeight: '700', color: colors.strong },
-  tabBar: { position: 'absolute', bottom: 0, width: 52, height: 2, backgroundColor: colors.primary, borderRadius: 1 },
-  composer: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: space.lg, marginBottom: 6 },
-  composerPrompt: { flex: 1, height: 38, borderRadius: radius.full, borderWidth: 1, borderColor: colors.borderStrong, paddingHorizontal: 14, justifyContent: 'center' },
+  tabText: { fontSize: 15.5, fontWeight: '600', color: colors.mutedForeground },
+  tabActive: { color: colors.strong },
+  tabBar: { position: 'absolute', bottom: 0, width: 56, height: 2, backgroundColor: colors.primary, borderRadius: 1 },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: space.lg,
+    marginBottom: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 2px rgba(0,0,0,0.03)' } as any) : null),
+  },
+  composerPrompt: {
+    flex: 1,
+    minWidth: 0,
+    height: 38,
+    borderRadius: radius.full,
+    backgroundColor: colors.input,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
   composerText: { fontSize: 14, color: colors.mutedForeground },
-  postBtn: { height: 32, paddingHorizontal: 16, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  postBtnText: { fontSize: 13, fontWeight: '700', color: colors.primaryForeground },
-  /** 日常动态条：不再有标题，直接跟在发帖框下面，横向可滚动 */
-  storiesBlock: { marginTop: 12, marginBottom: 4 },
+  composerIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  postBtn: { height: 34, paddingHorizontal: 18, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  postBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
+  /** 日常动态条：独立纯白卡片浮于浅灰画布之上 */
+  storiesBlock: {
+    marginHorizontal: space.lg,
+    marginBottom: 12,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 2px rgba(0,0,0,0.03)' } as any) : null),
+  },
   storiesWrap: { position: 'relative' },
-  stories: { paddingHorizontal: space.lg },
+  stories: { paddingHorizontal: 14 },
   storyArrow: {
     position: 'absolute',
     top: (RING_SIZE + 8) / 2 - 14,
@@ -292,17 +310,25 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     backgroundColor: colors.menuBg,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web' ? ({ boxShadow: '0 2px 8px rgba(0,0,0,0.18)' } as any) : null),
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 2px 8px rgba(0,0,0,0.16)' } as any) : null),
   },
   storyArrowLeft: { left: 6 },
   storyArrowRight: { right: 6 },
-  story: { width: 80, alignItems: 'center', marginRight: 8 },
-  storyRingWrap: { width: RING_SIZE, height: RING_SIZE, alignItems: 'center', justifyContent: 'center' },
-  /** 内圈垫一层底色，让渐变环和头像之间留出 1px 呼吸位 */
-  storyInner: { padding: 3, borderRadius: 999, backgroundColor: colors.background },
-  storyName: { fontSize: 12, color: colors.foreground, marginTop: 7 },
+  story: { width: 76, alignItems: 'center', marginRight: 10 },
+  storyRingWrap: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    borderRadius: RING_SIZE / 2,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  /** 内圈垫一层卡片底色，让单色环和头像之间留出呼吸位 */
+  storyInner: { padding: 3, borderRadius: 999, backgroundColor: colors.card },
+  storyName: { fontSize: 12, fontWeight: '500', color: colors.foreground, marginTop: 6 },
 });
