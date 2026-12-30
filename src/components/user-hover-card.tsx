@@ -47,12 +47,22 @@ export function UserHoverCard({
   const [postTotal, setPostTotal] = useState(0);
 
   useEffect(() => {
+    const cached = HOVER_PREVIEW_CACHE.get(user.id);
+    if (cached && cached.expiresAt > Date.now()) {
+      setThumbs(cached.list);
+      setPostTotal(cached.total);
+      return;
+    }
     let alive = true;
     api.get<Paged<PostItem>>('/api/posts', { author: user.id, size: 3 })
       .then((r) => {
         if (!alive) return;
-        setThumbs(r?.list ?? []);
-        setPostTotal(r?.total ?? r?.list?.length ?? 0);
+        const list = r?.list ?? [];
+        const total = r?.total ?? list.length;
+        if (HOVER_PREVIEW_CACHE.size >= 100) HOVER_PREVIEW_CACHE.clear();
+        HOVER_PREVIEW_CACHE.set(user.id, { list, total, expiresAt: Date.now() + 60_000 });
+        setThumbs(list);
+        setPostTotal(total);
       })
       .catch(() => { if (alive) { setThumbs([]); setPostTotal(0); } });
     return () => { alive = false; };
@@ -130,6 +140,8 @@ export function UserHoverCard({
     </View>
   );
 }
+
+const HOVER_PREVIEW_CACHE = new Map<number, { list: PostItem[]; total: number; expiresAt: number }>();
 
 const styles = StyleSheet.create({
   /* 卡片整体加大到 380（参照 INS 预览框相对弹窗的比例），内边距收小让图片更铺满 */

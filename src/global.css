@@ -81,6 +81,12 @@
   --uc-dm-active-bg: rgba(255, 255, 255, 0.065);
   --uc-dm-hover-bg: rgba(255, 255, 255, 0.04);
   --uc-avatar-ring: rgba(255, 255, 255, 0.14);
+  --uc-thumb-ring: rgba(255, 255, 255, 0.16);
+  --uc-row-divider: rgba(255, 255, 255, 0.07);
+  --uc-bubble-peer-border: rgba(255, 255, 255, 0.06);
+  --uc-dm-seg-active: #2a2a2d;
+  --uc-dm-seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --uc-composer-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
 
   /* 作品详情 Hero 展台与真实波形（深色） */
   --uc-hero-bg: #111113;
@@ -116,6 +122,12 @@
   --uc-mini-hover: rgba(255, 255, 255, 0.085);
   --uc-mini-cover-ring: rgba(255, 255, 255, 0.14);
   --uc-col-scrim: rgba(10, 10, 12, 0.72);
+  --uc-banner-scrim: linear-gradient(180deg, rgba(10, 10, 10, 0.34) 0%, rgba(10, 10, 10, 0.56) 58%, var(--uc-bg) 100%);
+  --uc-strip-bg: linear-gradient(180deg, #1b1b1e 0%, #121214 100%);
+  --uc-strip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px -10px rgba(0, 0, 0, 0.65);
+  --uc-lever-slot: linear-gradient(90deg, #0b0b0c 0%, #1f1f22 50%, #0e0e10 100%);
+  --uc-lever-cap: linear-gradient(180deg, #f3f3f5 0%, #c4c4ca 100%);
+  --uc-lever-cap-grip: rgba(10, 10, 10, 0.45);
 }
 
 /* 浅色：极浅冷灰画布 + 纯白卡片 + 高对比深灰文字（去雾锐化） */
@@ -152,9 +164,21 @@
   --uc-hover-message-bg: #ffffff;
   --uc-hover-message-fg: #000000;
   --uc-hover-message-border: #dbdbdb;
+  --uc-banner-scrim: linear-gradient(180deg, rgba(247, 247, 247, 0.42) 0%, rgba(247, 247, 247, 0.72) 60%, var(--uc-bg) 100%);
+  --uc-strip-bg: linear-gradient(180deg, #ffffff 0%, #f2f2f2 100%);
+  --uc-strip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 18px -8px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --uc-lever-slot: linear-gradient(90deg, #cfcfcf 0%, #e5e5e5 50%, #d4d4d4 100%);
+  --uc-lever-cap: linear-gradient(180deg, #3a3a3a 0%, #0a0a0a 100%);
+  --uc-lever-cap-grip: rgba(255, 255, 255, 0.38);
   --uc-dm-active-bg: rgba(0, 0, 0, 0.05);
   --uc-dm-hover-bg: rgba(0, 0, 0, 0.03);
   --uc-avatar-ring: rgba(0, 0, 0, 0.1);
+  --uc-thumb-ring: rgba(0, 0, 0, 0.14);
+  --uc-row-divider: rgba(0, 0, 0, 0.06);
+  --uc-bubble-peer-border: rgba(0, 0, 0, 0.055);
+  --uc-dm-seg-active: #ffffff;
+  --uc-dm-seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+  --uc-composer-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
   /* 底部播放条（浅色磨砂） */
   --uc-mini-bg: rgba(255, 255, 255, 0.84);
   --uc-mini-border: rgba(0, 0, 0, 0.08);
@@ -357,9 +381,31 @@ body,
 input,
 textarea,
 button {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: auto;
   -moz-osx-font-smoothing: auto;
+}
+
+/* RNW 的 Text 自带 font: 14px System 会绕过 html/body 字体栈，这里补齐 Noto Sans SC（不覆盖显式 fontFamily） */
+.css-text-146c3p1:not([class*='r-fontFamily-']) {
+  font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* 1x/1.25x 低分屏（100% 缩放 Windows）：优先使用带 TrueType 人工 hinting 的微软雅黑 UI，避免无 hinting Web 字体在 12–13px 发虚 */
+@media (max-resolution: 1.49dppx) {
+  html,
+  body,
+  input,
+  textarea,
+  button,
+  .css-text-146c3p1:not([class*='r-fontFamily-']) {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', Roboto, Helvetica, Arial, sans-serif;
+  }
+}
+
+/* shortcut: r-transform-agouwx 是 RNW 0.21 ScrollView 注入的 translateZ(0)，会导致 Windows ClearType 失效文字发虚；升级 RNW 后需核对类名 */
+.r-transform-agouwx {
+  transform: none !important;
 }
 
 html,
@@ -772,7 +818,6 @@ body::-webkit-scrollbar,
 }
 [data-testid='uc-plugin-card'] [data-testid='uc-plugin-art'] {
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
 }
 [data-testid='uc-plugin-card']:hover {
   transform: translateY(-3px);
@@ -1215,12 +1260,131 @@ body::-webkit-scrollbar,
 }
 [data-testid='uc-dm-conv-row']:hover,
 [data-testid='uc-dm-pick-user']:hover,
+[data-testid='uc-dm-new-btn']:hover,
+[data-testid='uc-notif-row']:hover,
+[data-testid^='uc-notif-filter-']:hover,
+[data-testid^='uc-notif-stat-']:hover,
+[data-testid='uc-notif-actor-row']:hover,
+[data-testid='uc-notif-pref-link']:hover,
 [data-testid='uc-dm-emoji-cell']:hover,
 [data-testid^='uc-dm-emoji-cat-']:hover,
 [data-testid='uc-dm-emoji-btn']:hover,
 [data-testid='uc-dm-img-btn']:hover,
 [data-testid='uc-dm-track-btn']:hover {
   background-color: var(--uc-dm-hover-bg);
+}
+
+/* 私信与通知图片：内描边覆盖层（浅色截图不融底，无模糊外框） */
+[data-testid='uc-dm-img-msg'],
+[data-testid='uc-notif-thumb-wrap'] {
+  position: relative;
+}
+[data-testid='uc-dm-img-msg']::after,
+[data-testid='uc-notif-thumb-wrap']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--uc-avatar-ring);
+  pointer-events: none;
+}
+
+/* 通知与私信控件：移除鼠标点击产生的粗黑焦点框，保留柔和键盘焦点环 */
+[data-testid^='uc-notif-filter-'],
+[data-testid='uc-notif-row'],
+[data-testid^='uc-notif-stat-'],
+[data-testid='uc-notif-actor-row'],
+[data-testid='uc-notif-pref-link'],
+[data-testid='uc-dm-new-btn'],
+[data-testid^='uc-dm-filter-'] {
+  transition: background-color 120ms ease, color 120ms ease;
+}
+[data-testid^='uc-notif-filter-']:focus:not(:focus-visible),
+[data-testid='uc-notif-row']:focus:not(:focus-visible),
+[data-testid='uc-notif-read-all']:focus:not(:focus-visible),
+[data-testid='uc-notif-follow-btn']:focus:not(:focus-visible),
+[data-testid^='uc-notif-stat-']:focus:not(:focus-visible),
+[data-testid='uc-notif-actor-row']:focus:not(:focus-visible),
+[data-testid='uc-notif-pref-link']:focus:not(:focus-visible),
+[data-testid='uc-notif-mark-read']:focus:not(:focus-visible),
+[data-testid^='uc-dm-filter-']:focus:not(:focus-visible),
+[data-testid='uc-dm-new-btn']:focus:not(:focus-visible),
+[data-testid='uc-dm-img-msg']:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+[data-testid^='uc-notif-filter-']:focus-visible,
+[data-testid='uc-notif-row']:focus-visible,
+[data-testid^='uc-notif-stat-']:focus-visible,
+[data-testid='uc-notif-actor-row']:focus-visible,
+[data-testid='uc-notif-pref-link']:focus-visible,
+[data-testid^='uc-dm-filter-']:focus-visible,
+[data-testid='uc-dm-new-btn']:focus-visible {
+  outline: 1.5px solid var(--uc-border-strong) !important;
+  outline-offset: -2px;
+}
+
+[data-testid='uc-disc-row'],
+[data-testid='uc-disc-card'],
+[data-testid='uc-disc-tab'],
+[data-testid='uc-disc-tag'] {
+  transition: background-color 120ms ease, border-color 140ms ease, color 120ms ease;
+}
+[data-testid='uc-disc-row']:hover {
+  background-color: var(--uc-dm-hover-bg);
+}
+[data-testid='uc-disc-card']:hover {
+  border-color: var(--uc-border-strong);
+}
+[data-testid='uc-disc-row']:focus:not(:focus-visible),
+[data-testid='uc-disc-card']:focus:not(:focus-visible),
+[data-testid='uc-disc-tab']:focus:not(:focus-visible),
+[data-testid='uc-disc-tag']:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+[data-testid='uc-disc-thumb-wrap'] {
+  position: relative;
+}
+[data-testid='uc-disc-thumb-wrap']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--uc-thumb-ring, var(--uc-avatar-ring));
+  pointer-events: none;
+}
+[data-testid='uc-disc-frosted'] {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* 通知行：悬停未读行时将红点原位切换为 ✓ 已读快捷按钮 */
+[data-testid='uc-notif-mark-read'] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+[data-testid='uc-notif-mark-read']:hover {
+  background-color: var(--uc-elevated);
+}
+[data-testid='uc-notif-row']:hover [data-testid='uc-notif-mark-read'],
+[data-testid='uc-notif-row']:focus-within [data-testid='uc-notif-mark-read'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+[data-testid='uc-notif-row']:hover [data-testid='uc-notif-unread-dot'],
+[data-testid='uc-notif-row']:focus-within [data-testid='uc-notif-unread-dot'] {
+  opacity: 0;
+}
+@media (hover: none) {
+  [data-testid='uc-notif-mark-read'] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  [data-testid='uc-notif-unread-dot'] {
+    opacity: 0;
+  }
 }
 [data-testid='uc-dm-emoji-btn'],
 [data-testid='uc-dm-img-btn'],

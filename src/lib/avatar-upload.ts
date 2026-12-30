@@ -10,6 +10,14 @@ export type UploadResult = { ok: boolean; error?: string };
  * 走 base64 JSON（不是 multipart），避开部分浏览器/文件下 multipart 解析失败的问题。
  */
 export function pickAndUploadAvatar(userId: number): Promise<UploadResult> {
+  return pickAndUploadImage(`/api/users/${userId}/avatar`);
+}
+
+export function pickAndUploadBanner(userId: number): Promise<UploadResult> {
+  return pickAndUploadImage(`/api/users/${userId}/banner`);
+}
+
+function pickAndUploadImage(endpoint: string): Promise<UploadResult> {
   if (Platform.OS !== 'web') {
     return Promise.resolve({ ok: false, error: '原生端暂不支持，请在 Web 端操作' });
   }
@@ -47,7 +55,7 @@ export function pickAndUploadAvatar(userId: number): Promise<UploadResult> {
       reader.onload = async () => {
         try {
           const data = String(reader.result ?? '');
-          await api.post<UserProfile>(`/api/users/${userId}/avatar`, { data });
+          await api.post<UserProfile>(endpoint, { data });
           cleanup();
           resolve({ ok: true });
         } catch (e) {

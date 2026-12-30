@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
   headMenuOpen: { zIndex: 50, position: 'relative' },
   /** 名称：参照 Threads，白色半粗、比正文略大 */
   name: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: colors.strong, maxWidth: 180 },
-  meta: { fontSize: 13.5, lineHeight: 18, color: colors.mutedForeground },
+  meta: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   badges: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6 },
   badge: {
     paddingHorizontal: 6,
@@ -345,9 +345,8 @@ const styles = StyleSheet.create({
   /** 正文：参照 Threads，15px 常规字重 + 纯白，深色底上清晰不雾 */
   body: { ...type.body, fontSize: 15, lineHeight: 22, fontWeight: '400', color: colors.strong, marginTop: 3 },
   bodyEditorial: {
-    fontSize: 15.5,
-    lineHeight: 27,
-    letterSpacing: 0.25,
+    fontSize: 15,
+    lineHeight: 26,
     marginTop: 8,
   },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
@@ -373,6 +372,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     gap: 3,
   },
-  quoteAuthor: { fontSize: 12.5, fontWeight: '600', color: colors.strong },
+  quoteAuthor: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.strong },
   quoteBody: { fontSize: 13, lineHeight: 18, color: colors.foreground },
 });

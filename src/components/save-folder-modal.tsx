@@ -333,8 +333,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     outlineStyle: 'none' as any,
   },
-  hint: { fontSize: 12, lineHeight: 17, color: colors.mutedForeground, marginTop: 4 },
-  err: { fontSize: 12.5, color: colors.destructive, paddingHorizontal: 4, paddingTop: 4 },
+  hint: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground, marginTop: 4 },
+  err: { fontSize: 13, lineHeight: 18, color: colors.destructive, paddingHorizontal: 4, paddingTop: 4 },
   ghostBtn: {
     height: 34,
     paddingHorizontal: 16,

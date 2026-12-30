@@ -33,6 +33,7 @@ import Svg, { Path } from 'react-native-svg';
 import { Avatar } from '@/components/avatar';
 import { AddToCollectionModal } from '@/components/collection-card';
 import { EditTrackModal } from '@/components/edit-modals';
+import { ScorePicker, type RatingSummary } from '@/components/score-picker';
 import { ErrorView } from '@/components/feedback';
 import { confirmDanger, ReportModal, useDismiss } from '@/components/moderation-modals';
 import { mediaUri } from '@/components/post-grid';
@@ -289,6 +290,23 @@ export default function TrackDetailScreen() {
   const [hoverSec, setHoverSec] = useState<number | null>(null);
   const [decodedPeaks, setDecodedPeaks] = useState<number[] | null>(null);
   const [sideColH, setSideColH] = useState(0);
+  const [ratingSummary, setRatingSummary] = useState<RatingSummary | null>(null);
+
+  useEffect(() => {
+    const tid = track?.id;
+    setRatingSummary(null);
+    if (!tid) return;
+    let alive = true;
+    api
+      .get<{ rating: RatingSummary }>(`/api/ratings/track/${tid}`)
+      .then((res) => {
+        if (alive && res?.rating) setRatingSummary(res.rating);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [track?.id, userId]);
 
   const waveRef = useRef<View>(null);
   const commentInputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -1216,6 +1234,16 @@ export default function TrackDetailScreen() {
         {/* ============ 2. 两栏主体：开放式评论流 | 右侧艺人卡与推荐 ============ */}
         <View style={[styles.bodyCols, isTwoCol && styles.bodyColsWide]}>
           <View style={styles.mainCol}>
+            {/* -10 ~ +10 评分打分器（接入讨论区歌曲评分榜） */}
+            <View style={{ marginBottom: 18 }}>
+              <ScorePicker
+                targetType="track"
+                targetId={track.id}
+                summary={ratingSummary}
+                onChange={setRatingSummary}
+              />
+            </View>
+
             {/* 评论列表（去掉外框盒子，改用轻分割线排布提升透气感与首屏密度） */}
             <View testID="uc-track-comments-card" style={styles.commentsSection}>
               <View style={styles.commentsHead}>
@@ -1436,7 +1464,7 @@ export default function TrackDetailScreen() {
                     {isSelf ? (
                       <>
                         <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setEditOpen(true); }}>
-                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>编辑作品</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.strong }}>编辑作品</Text>
                         </Pressable>
                         <Pressable
                           style={{ paddingHorizontal: 14, paddingVertical: 9 }}
@@ -1448,13 +1476,13 @@ export default function TrackDetailScreen() {
                               router.replace('/tracks');
                             });
                           }}>
-                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>删除作品</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.destructive }}>删除作品</Text>
                         </Pressable>
                       </>
                     ) : (
                       <>
                         <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setReportOpen(true); }}>
-                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>举报作品</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.strong }}>举报作品</Text>
                         </Pressable>
                         <Pressable
                           style={{ paddingHorizontal: 14, paddingVertical: 9 }}
@@ -1466,7 +1494,7 @@ export default function TrackDetailScreen() {
                               router.replace('/tracks');
                             });
                           }}>
-                          <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>拉黑 @{track.artist.handle}</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.destructive }}>拉黑 @{track.artist.handle}</Text>
                         </Pressable>
                       </>
                     )}
@@ -1805,7 +1833,7 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   lyricSlotTime: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '600',
     color: HERO_MUTED,
     fontVariant: ['tabular-nums'],
@@ -1815,8 +1843,8 @@ const styles = StyleSheet.create({
   lyricSlotText: {
     flex: 1,
     minWidth: 0,
-    fontSize: 14.5,
-    lineHeight: 21,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '600',
     color: HERO_FG,
   },
@@ -1880,7 +1908,7 @@ const styles = StyleSheet.create({
     backgroundColor: HERO_PILL_BG,
     zIndex: 5,
   },
-  timePillText: { fontSize: 10.5, fontWeight: '600', color: HERO_PILL_FG, fontVariant: ['tabular-nums'] },
+  timePillText: { fontSize: 11, fontWeight: '600', color: HERO_PILL_FG, fontVariant: ['tabular-nums'] },
 
   pinTrack: { height: 28, paddingTop: 4, marginTop: 2, position: 'relative', zIndex: 5 },
   pinDot: {
@@ -1911,7 +1939,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pinClusterBadgeText: { fontSize: 9.5, lineHeight: 11, fontWeight: '700', color: '#ffffff', fontVariant: ['tabular-nums'] },
+  pinClusterBadgeText: { fontSize: 10, lineHeight: 12, fontWeight: '700', color: '#ffffff', fontVariant: ['tabular-nums'] },
   pinPager: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 2, flexShrink: 0 },
   pinPagerBtn: {
     width: 18,
@@ -1961,7 +1989,7 @@ const styles = StyleSheet.create({
     ...(web ? ({ cursor: 'pointer' } as any) : null),
   },
   pinAuthor: { fontSize: 12, fontWeight: '700', color: '#ffffff' },
-  pinTime: { fontSize: 11.5, fontWeight: '600', color: 'rgba(255,255,255,0.68)', fontVariant: ['tabular-nums'], flexShrink: 0 },
+  pinTime: { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.68)', fontVariant: ['tabular-nums'], flexShrink: 0 },
   pinBody: { flexShrink: 1, minWidth: 0, fontSize: 12, color: 'rgba(255,255,255,0.9)' },
   pinActions: {
     flexDirection: 'row',
@@ -2050,7 +2078,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     height: '100%',
-    fontSize: 13.5,
+    fontSize: 13,
     color: HERO_FG,
     outlineStyle: 'none' as any,
   },
@@ -2106,9 +2134,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  panelTitle: { fontSize: 15.5, fontWeight: '700', color: colors.strong },
-  panelMeta: { fontSize: 12.5, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
-  emptyLyrics: { fontSize: 13.5, color: colors.mutedForeground, paddingVertical: 18 },
+  panelTitle: { fontSize: 15, fontWeight: '700', color: colors.strong },
+  panelMeta: { fontSize: 12, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  emptyLyrics: { fontSize: 13, color: colors.mutedForeground, paddingVertical: 18 },
 
   commentList: { gap: 0 },
   commentRow: {
@@ -2124,7 +2152,7 @@ const styles = StyleSheet.create({
   },
   commentMain: { flex: 1, minWidth: 0, gap: 4 },
   commentHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  commentAuthor: { fontSize: 13.5, fontWeight: '700', color: colors.strong },
+  commentAuthor: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.strong },
   commentTsPill: {
     paddingHorizontal: 6,
     paddingVertical: 1,
@@ -2135,13 +2163,13 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   commentTsText: { fontSize: 11, fontWeight: '700', color: colors.strong, fontVariant: ['tabular-nums'] },
-  commentBody: { fontSize: 14.5, lineHeight: 22, color: colors.foreground },
+  commentBody: { fontSize: 14, lineHeight: 22, color: colors.foreground },
   commentReplyTrigger: {
     alignSelf: 'flex-start',
     paddingTop: 3,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  commentReplyText: { fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground },
+  commentReplyText: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
   inlineReplyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2229,7 +2257,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   artistCardName: { fontSize: 16, fontWeight: '700', color: colors.strong, flexShrink: 1 },
-  artistCardSub: { fontSize: 12.5, color: colors.mutedForeground },
+  artistCardSub: { fontSize: 12, color: colors.mutedForeground },
   followBtn: {
     height: 36,
     borderRadius: radius.full,
@@ -2243,7 +2271,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
-  followBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
+  followBtnText: { fontSize: 13, fontWeight: '700', color: colors.primaryForeground },
   followBtnTextOn: { color: colors.strong },
 
   statsRow: {
@@ -2254,9 +2282,9 @@ const styles = StyleSheet.create({
   },
   statCell: { flex: 1, alignItems: 'center', gap: 2 },
   statNum: { fontSize: 17, fontWeight: '800', color: colors.strong, fontVariant: ['tabular-nums'] },
-  statLabel: { fontSize: 11.5, color: colors.mutedForeground },
+  statLabel: { fontSize: 12, color: colors.mutedForeground },
 
-  sideModuleTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 0.4, color: colors.strong },
+  sideModuleTitle: { fontSize: 13, fontWeight: '700', color: colors.strong },
   sideMoreLink: {
     fontSize: 12,
     fontWeight: '600',
@@ -2294,7 +2322,7 @@ const styles = StyleSheet.create({
   sideCoverOverlayOn: { backgroundColor: 'rgba(0,0,0,0.52)', opacity: 1 },
   sideRowMeta: { flex: 1, minWidth: 0, gap: 2 },
   sideRowTitle: { fontSize: 13, fontWeight: '600', color: colors.strong },
-  sideRowSub: { fontSize: 11.5, color: colors.mutedForeground },
+  sideRowSub: { fontSize: 12, color: colors.mutedForeground },
 
   listenerRow: {
     flexDirection: 'row',
@@ -2311,7 +2339,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   listenerCount: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '600',
     color: colors.mutedForeground,
     fontVariant: ['tabular-nums'],

@@ -50,6 +50,22 @@ export default function RootLayout() {
   // 在子组件发请求前先把身份写进 api 模块（渲染期赋值，静态副作用，无状态变更）
   setCurrentUserId(userId);
 
+  // Web 端按需加载免费商用开源字体 Noto Sans SC（SIL OFL 1.1，fonts.loli.net 国内镜像 unicode-range 分片，原生支持 400/500/600/700）
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (document.getElementById('uc-noto-sans-sc')) return;
+    const pre = document.createElement('link');
+    pre.rel = 'preconnect';
+    pre.href = 'https://gstatic.loli.net';
+    pre.crossOrigin = 'anonymous';
+    document.head.appendChild(pre);
+    const link = document.createElement('link');
+    link.id = 'uc-noto-sans-sc';
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.loli.net/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap';
+    document.head.appendChild(link);
+  }, []);
+
   // token 失效时后端返回 401，这里统一把界面切回游客态
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -87,11 +103,11 @@ export default function RootLayout() {
       }
       try {
         const [n, m] = await Promise.all([
-          api.get<{ unreadCount?: number }>('/api/notifications?size=1'),
+          api.get<{ count?: number }>('/api/notifications/unread-count'),
           api.get<{ count?: number }>('/api/messages/unread-count'),
         ]);
         if (!alive) return;
-        const nc = n?.unreadCount ?? 0;
+        const nc = n?.count ?? 0;
         const mc = m?.count ?? 0;
         if (prevNotif != null && nc > prevNotif) {
           playCue('dynamic');
@@ -183,10 +199,12 @@ export default function RootLayout() {
   const isProfile = pathname.startsWith('/me') || pathname.startsWith('/u/');
   const isTracks = pathname.startsWith('/tracks');
   const isTrackDetail = pathname.startsWith('/track/');
+  const isRatingDetail = pathname.startsWith('/artist/') || pathname.startsWith('/song/');
   const isMessages = pathname.startsWith('/messages') || pathname.startsWith('/notifications');
   const isPostDetail = pathname.startsWith('/post/');
-  // 个人主页 / 他人主页 / 插件库 / 发现页 / 作品页 / 歌词详情页 / 消息页不放通用右栏，给各自专属布局留出完整画布
-  const hideRail = isProfile || pathname.startsWith('/settings') || pathname.startsWith('/collection/') || isPlugins || isDiscover || isTracks || isTrackDetail || isMessages;
+  const isDiscussions = pathname === '/';
+  // 个人主页 / 他人主页 / 插件库 / 发现页 / 作品页 / 歌词详情页 / 评分详情页 / 消息页 / 讨论页不放通用右栏，给各自专属布局留出完整画布
+  const hideRail = isProfile || pathname.startsWith('/settings') || pathname.startsWith('/collection/') || isPlugins || isDiscover || isTracks || isTrackDetail || isRatingDetail || isMessages || isDiscussions;
   const railVisible = xl && !bare && !hideRail;
   // 右栏首次展示后保持挂载，切去 /discover 再回 /home 只切换显隐，避免重建与重复请求
   const [railMounted, setRailMounted] = useState(railVisible);
@@ -207,7 +225,7 @@ export default function RootLayout() {
    */
   const centerMax = isDiscover || isProfile
     ? exploreMaxWidth
-    : isPlugins || isTracks || isTrackDetail || isMessages
+    : isPlugins || isTracks || isTrackDetail || isMessages || isDiscussions
       ? pluginsMaxWidth
       : hideRail
         ? profileMaxWidth
@@ -215,16 +233,19 @@ export default function RootLayout() {
   const freeSpace = Math.max(0, width - sideNavWidth - (railVisible ? railWidth : 0) - centerMax);
   const minRightGap = width >= 1440 ? 36 : 28;
   // 消息页像 Instagram DM 紧贴收起后的左导航并铺满剩余宽度，不留死黑边
+  // 讨论页 1280–1679 之间右移避开左上角固定定位的 UNDERCURRENT ≡ 字标（不改动 side-nav.tsx）
   const centerOffset = isMessages
     ? 0
-    : xl
-      ? railVisible
-        ? Math.min(
-            railWidth - sideNavWidth,
-            Math.max(0, freeSpace - minRightGap * 2),
-          )
-        : -sideNavWidth
-      : 0;
+    : isDiscussions && width >= 1280 && width < 1680
+      ? 152
+      : xl
+        ? railVisible
+          ? Math.min(
+              railWidth - sideNavWidth,
+              Math.max(0, freeSpace - minRightGap * 2),
+            )
+          : -sideNavWidth
+        : 0;
 
   return (
     <SessionContext.Provider value={{ userId, setUserId }}>

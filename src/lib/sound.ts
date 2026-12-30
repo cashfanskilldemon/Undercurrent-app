@@ -5,12 +5,21 @@ import { isInQuietWindow, readServerSettingsCache } from '@/lib/settings';
 export const SOUND_DYNAMIC_KEY = 'undercurrent.sound.dynamic';
 export const SOUND_MESSAGE_KEY = 'undercurrent.sound.message';
 
-function isEnabled(key: string): boolean {
+export function readSound(key: string): boolean {
   if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return false;
   try {
     return localStorage.getItem(key) !== 'off';
   } catch {
     return false;
+  }
+}
+
+export function saveSound(key: string, on: boolean) {
+  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(key, on ? 'on' : 'off');
+  } catch {
+    // 隐私模式忽略
   }
 }
 
@@ -20,7 +29,7 @@ let audioCtx: AudioContext | null = null;
 export function playCue(kind: 'dynamic' | 'message') {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
   const key = kind === 'message' ? SOUND_MESSAGE_KEY : SOUND_DYNAMIC_KEY;
-  if (!isEnabled(key)) return;
+  if (!readSound(key)) return;
   if (isInQuietWindow(readServerSettingsCache().notifications)) return;
   try {
     const Ctor = (window as any).AudioContext || (window as any).webkitAudioContext;

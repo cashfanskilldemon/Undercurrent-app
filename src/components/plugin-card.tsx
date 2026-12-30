@@ -775,7 +775,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
-  tagText: { fontSize: 11.5, lineHeight: 15, fontWeight: '600', color: colors.foreground },
+  tagText: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.foreground },
   tagTextFree: { color: colors.primaryForeground },
   ratingInline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ratingNum: { ...type.num, fontSize: 12, fontWeight: '600', color: colors.strong },

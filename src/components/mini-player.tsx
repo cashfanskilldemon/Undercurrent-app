@@ -572,10 +572,9 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 17,
     fontWeight: '600',
-    letterSpacing: -0.15,
     color: colors.strong,
   },
-  artist: { fontSize: 12, lineHeight: 15, color: colors.action },
+  artist: { fontSize: 12, lineHeight: 16, color: colors.action },
   errorText: { color: colors.destructive },
 
   center: {

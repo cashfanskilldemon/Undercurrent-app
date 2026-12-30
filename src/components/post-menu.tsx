@@ -122,7 +122,7 @@ export function PostMenu({
   const repostToFeed = (e?: { stopPropagation?: () => void }) => {
     stop(e);
     setMenu(false);
-    openComposer('post', { quotedPost: post });
+    openComposer('post', { quotedPost: post, entryType: post.entryType ?? 'home' });
   };
 
   const handleSave = (e?: { stopPropagation?: () => void }) => {

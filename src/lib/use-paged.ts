@@ -87,10 +87,22 @@ export function usePaged<T>(path: string, query: Query = {}, size = 10) {
   );
 }
 
-/** 一次性资源（meta / 详情 / 主页）：支持静默刷新与订阅全局 bumpRefresh */
+const SHARED_CACHE = new Map<string, { data: unknown; expiresAt: number }>();
+const SHARED_INFLIGHT = new Map<string, Promise<unknown>>();
+const SHARED_TTL_MS: Record<string, number> = {
+  '/api/meta': 5 * 60_000,
+};
+
+/** 一次性资源（meta / 详情 / 主页）：支持静默刷新、订阅全局 bumpRefresh 与共享路径 TTL/并发去重缓存 */
 export function useResource<T>(path: string | null, opts?: { refreshOnBump?: boolean }) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(Boolean(path));
+  const initialCached = path && SHARED_TTL_MS[path]
+    ? (() => {
+        const hit = SHARED_CACHE.get(path);
+        return hit && hit.expiresAt > Date.now() ? (hit.data as T) : null;
+      })()
+    : null;
+  const [data, setData] = useState<T | null>(initialCached);
+  const [loading, setLoading] = useState(Boolean(path) && initialCached == null);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
   const seq = useRef(0);
@@ -101,10 +113,30 @@ export function useResource<T>(path: string | null, opts?: { refreshOnBump?: boo
   const reload = useCallback(
     async (silent = false) => {
       if (!path) return;
+      const ttl = SHARED_TTL_MS[path];
+      if (!silent && ttl) {
+        const hit = SHARED_CACHE.get(path);
+        if (hit && hit.expiresAt > Date.now()) {
+          setData(hit.data as T);
+          setError(null);
+          setLoading(false);
+          return;
+        }
+      }
       const mySeq = ++seq.current;
       if (!silent) setLoading(true);
       try {
-        const res = await api.get<T>(path);
+        let reqPromise: Promise<unknown> | undefined = ttl ? SHARED_INFLIGHT.get(path) : undefined;
+        if (!reqPromise) {
+          reqPromise = api.get<T>(path).then((val) => {
+            if (ttl) SHARED_CACHE.set(path, { data: val, expiresAt: Date.now() + ttl });
+            return val;
+          }).finally(() => {
+            if (ttl) SHARED_INFLIGHT.delete(path);
+          });
+          if (ttl) SHARED_INFLIGHT.set(path, reqPromise);
+        }
+        const res = (await reqPromise) as T;
         if (alive.current && mySeq === seq.current) {
           setData(res);
           setError(null);

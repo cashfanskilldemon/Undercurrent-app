@@ -1809,7 +1809,7 @@ const s = StyleSheet.create({
   pubRowMuted: { color: colors.mutedForeground },
   pubRowStrong: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.foreground },
   pubBlock: { paddingVertical: 8 },
-  pubHint: { marginTop: 3, fontSize: 12, lineHeight: 17, color: colors.mutedForeground },
+  pubHint: { marginTop: 3, fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   pubLink: { color: colors.foreground, textDecorationLine: 'underline' },
   pubSectionHead: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pubSectionTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },

@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight, ImagePlus, Music2, Tags } from 'lucide-react-native';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -77,7 +77,7 @@ export default function HomeScreen() {
   const me = useResource<UserProfile>(userId != null ? `/api/users/${userId}` : null);
   const storyFeed = useResource<StoryItem[]>('/api/stories/feed?limit=100', { refreshOnBump: true });
   const [viewingStories, setViewingStories] = useState<StoryItem[] | null>(null);
-  const storyAuthors = (() => {
+  const storyAuthors = useMemo(() => {
     const map = new Map<number, { user: { id: number; name: string; handle: string; hue: number; avatar?: string | null }; items: StoryItem[] }>();
     for (const s of storyFeed.data ?? []) {
       const a = s.author;
@@ -87,8 +87,9 @@ export default function HomeScreen() {
       map.set(s.userId, entry);
     }
     return Array.from(map.values());
-  })();
+  }, [storyFeed.data]);
   const feed = usePaged<PostItem>('/api/posts', {
+    entryType: 'home',
     ...(tab === 'following' ? { following: true } : {}),
   }, 10);
   const mounted = useRef(false);
@@ -245,13 +246,13 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
     position: 'relative',
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  tabText: { fontSize: 15.5, fontWeight: '600', color: colors.mutedForeground },
+  tabText: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.mutedForeground },
   tabActive: { color: colors.strong },
   tabBar: { position: 'absolute', bottom: 0, width: 56, height: 2, backgroundColor: colors.primary, borderRadius: 1 },
   composer: {
@@ -279,7 +280,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     justifyContent: 'center',
   },
-  composerText: { fontSize: 14, color: colors.mutedForeground },
+  composerText: { fontSize: 14, lineHeight: 20, color: colors.mutedForeground },
   composerIconBtn: {
     width: 34,
     height: 34,
@@ -289,7 +290,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   postBtn: { height: 34, paddingHorizontal: 18, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  postBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
+  postBtnText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.primaryForeground },
   /** 日常动态条：独立纯白卡片浮于浅灰画布之上 */
   storiesBlock: {
     marginHorizontal: space.lg,
@@ -330,5 +331,5 @@ const styles = StyleSheet.create({
   },
   /** 内圈垫一层卡片底色，让单色环和头像之间留出呼吸位 */
   storyInner: { padding: 3, borderRadius: 999, backgroundColor: colors.card },
-  storyName: { fontSize: 12, fontWeight: '500', color: colors.foreground, marginTop: 6 },
+  storyName: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.foreground, marginTop: 6 },
 });

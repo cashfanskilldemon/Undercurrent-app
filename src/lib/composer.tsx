@@ -5,7 +5,12 @@ import { useSession } from '@/lib/session';
 import type { PostItem } from '@/lib/types';
 
 export type ComposerMode = 'post' | 'upload';
-export type ComposerPreset = { channel?: string; tag?: string; quotedPost?: PostItem };
+export type ComposerPreset = {
+  channel?: string;
+  tag?: string;
+  quotedPost?: PostItem;
+  entryType?: 'home' | 'discussion';
+};
 
 type ComposerState = {
   open: boolean;

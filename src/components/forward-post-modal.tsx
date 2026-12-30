@@ -396,8 +396,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  previewAuthor: { fontSize: 12.5, fontWeight: '600', color: colors.strong },
-  previewBody: { fontSize: 12.5, lineHeight: 17, color: colors.mutedForeground },
+  previewAuthor: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.strong },
+  previewBody: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   previewThumb: { width: 40, height: 40, borderRadius: 6, backgroundColor: colors.background },
 
   tabs: {

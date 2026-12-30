@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { api } from './api';
-import { playCue } from './sound';
 import type { PostItem } from './types';
 
 /**
@@ -23,7 +22,6 @@ export function usePostActions(post: PostItem, onSavedChange?: (saved: boolean) 
     const next = !liked;
     setLiked(next);
     setLikes((n) => n + (next ? 1 : -1));
-    if (next) playCue('dynamic');
     try {
       const res = await api.post<{ liked: boolean; likes: number }>(`/api/posts/${post.id}/like`);
       setLiked(res.liked);

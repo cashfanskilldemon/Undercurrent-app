@@ -112,6 +112,8 @@ export function ComposerDialog() {
   const meta = useResource<Meta>(open ? '/api/meta' : null);
   const me = useResource<UserProfile>(open && userId != null ? `/api/users/${userId}` : null);
 
+  const entryType = preset.entryType ?? 'home';
+  const isDiscussion = entryType === 'discussion';
   const [body, setBody] = useState('');
   const [channel, setChannel] = useState('闲聊');
   const [tags, setTags] = useState<string[]>([]);
@@ -232,7 +234,7 @@ export function ComposerDialog() {
   useEffect(() => {
     if (!open) return;
     setBody('');
-    setChannel(preset.channel ?? '闲聊');
+    setChannel(preset.channel ?? (preset.entryType === 'discussion' ? '作品反馈' : '闲聊'));
     setTags(preset.tag ? [preset.tag] : []);
     setImages([]);
     setPoll(null);
@@ -261,7 +263,7 @@ export function ComposerDialog() {
     setAiLabel(false);
     setScheduledAt(null);
     setInputH(34);
-  }, [open, seq, preset.channel, preset.tag, preset.quotedPost]);
+  }, [open, seq, preset.channel, preset.tag, preset.quotedPost, preset.entryType]);
 
   function toggleTag(tag: string) {
     setTags((prev) =>
@@ -277,6 +279,7 @@ export function ComposerDialog() {
     try {
       const payload: CreatePostPayload = {
         channel,
+        entryType,
         body: text,
         tags,
         image: images[0] ?? undefined,
@@ -310,6 +313,7 @@ export function ComposerDialog() {
     try {
       const payload: CreatePostPayload = {
         channel,
+        entryType,
         body: caption,
         tags,
         image: paths[0] ?? undefined,
@@ -411,7 +415,7 @@ export function ComposerDialog() {
             <Pressable onPress={closeComposer} hitSlop={8}>
               <Text style={styles.cancel}>取消</Text>
             </Pressable>
-            <Text style={styles.title}>{mode === 'post' ? '新建' : '上传作品'}</Text>
+            <Text style={styles.title}>{mode === 'post' ? (isDiscussion ? '发起讨论' : '新建') : '上传作品'}</Text>
             <View style={styles.headerIcons}>
               <Pressable
                 onPress={() => openComposer(mode === 'post' ? 'upload' : 'post', preset)}
@@ -483,13 +487,17 @@ export function ComposerDialog() {
                   <View style={styles.mainCol}>
                     <View style={styles.authorInline}>
                       <Text style={styles.authorName}>{me.data?.name ?? me.data?.handle ?? '我'}</Text>
-                      <ChevronRight size={14} color={colors.mutedForeground} strokeWidth={2} />
-                      <Pressable onPress={() => setShowChannelRow((v) => !v)} hitSlop={6}>
-                        <Text style={styles.authorChannel}>{channel}</Text>
-                      </Pressable>
+                      {isDiscussion ? (
+                        <>
+                          <ChevronRight size={14} color={colors.mutedForeground} strokeWidth={2} />
+                          <Pressable onPress={() => setShowChannelRow((v) => !v)} hitSlop={6}>
+                            <Text style={styles.authorChannel}>{channel}</Text>
+                          </Pressable>
+                        </>
+                      ) : null}
                     </View>
 
-                    {showChannelRow ? (
+                    {isDiscussion && showChannelRow ? (
                       <ScrollView horizontal style={styles.inlineChips} showsHorizontalScrollIndicator={false}>
                         {(channels.length ? channels : ['闲聊', '作品反馈', '混音母带']).map((c) => (
                           <Pressable
@@ -511,7 +519,7 @@ export function ComposerDialog() {
                       value={body}
                       onChangeText={(t) => setBody(t.slice(0, MAX_BODY))}
                       onContentSizeChange={(e) => setInputH(e.nativeEvent.contentSize.height)}
-                      placeholder="有什么新鲜事吗？"
+                      placeholder={isDiscussion ? '抛出你的话题、问题或求反馈内容…' : '有什么新鲜事吗？'}
                       placeholderTextColor={colors.mutedForeground}
                       multiline
                       maxLength={MAX_BODY}

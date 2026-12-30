@@ -9,9 +9,10 @@ import {
   MoreHorizontal,
   Send,
 } from 'lucide-react-native';
-import { useMemo, useRef, useState } from 'react';
+import { createElement, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -29,7 +30,7 @@ import { FollowListSheet } from '@/components/follow-list';
 import { HighlightCircle } from '@/components/highlight-circle';
 import { confirmDanger, ReportModal, useDismiss } from '@/components/moderation-modals';
 import { PostCard } from '@/components/post-card';
-import { PostGridTile } from '@/components/post-grid';
+import { PostGridTile, mediaUri } from '@/components/post-grid';
 import { ProfileMusicSection } from '@/components/profile-music';
 import { StoryViewerModal } from '@/components/story-viewer';
 import { colors, space } from '@/constants/theme';
@@ -156,6 +157,8 @@ export default function UserProfileScreen() {
     }
   }
 
+  const bannerUri = mediaUri(user?.banner);
+
   return (
     <View style={styles.screen}>
       {!wide ? (
@@ -169,15 +172,45 @@ export default function UserProfileScreen() {
           <View style={styles.headerSpacer} />
         </View>
       ) : (
-        <Pressable onPress={goBack} hitSlop={10} style={styles.wideBack} accessibilityLabel="返回">
-          <ArrowLeft size={20} color={colors.mutedForeground} strokeWidth={2} />
+        <Pressable
+          onPress={goBack}
+          hitSlop={10}
+          style={[styles.wideBack, bannerUri && styles.wideBackOnBanner]}
+          accessibilityLabel="返回">
+          <ArrowLeft size={20} color={bannerUri ? colors.strong : colors.mutedForeground} strokeWidth={2} />
         </Pressable>
       )}
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + (playingTrack ? 104 : 44) }}>
-        <View style={[styles.profile, { paddingTop: wide ? 40 : 16 }]}>
+        <View
+          style={[
+            styles.profile,
+            bannerUri && styles.profileWithBanner,
+            { paddingTop: wide ? 40 : 16 },
+          ]}>
+          {bannerUri ? (
+            <>
+              {Platform.OS === 'web'
+                ? createElement('img', {
+                    src: bannerUri,
+                    alt: '',
+                    style: {
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      objectPosition: 'center',
+                      display: 'block',
+                      pointerEvents: 'none',
+                    },
+                  })
+                : <Image source={{ uri: bannerUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
+              <View pointerEvents="none" style={styles.bannerScrim} />
+            </>
+          ) : null}
           <View style={[styles.identity, !wide && styles.identityCompact]}>
             <Avatar
               name={user?.name ?? ''}
@@ -265,7 +298,7 @@ export default function UserProfileScreen() {
                 {menuOpen ? (
                   <View style={{ position: 'absolute', top: 44, right: 0, zIndex: 40, minWidth: 140, paddingVertical: 4, borderRadius: 12, backgroundColor: colors.menuBg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.menuBorder }}>
                     <Pressable style={{ paddingHorizontal: 14, paddingVertical: 9 }} onPress={() => { setMenuOpen(false); setReportOpen(true); }}>
-                      <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.strong }}>举报用户</Text>
+                      <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.strong }}>举报用户</Text>
                     </Pressable>
                     <Pressable
                       style={{ paddingHorizontal: 14, paddingVertical: 9 }}
@@ -282,7 +315,7 @@ export default function UserProfileScreen() {
                           });
                         }
                       }}>
-                      <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.destructive }}>
+                      <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.destructive }}>
                         {isBlocked ? '取消拉黑' : '拉黑用户'}
                       </Text>
                     </Pressable>
@@ -320,7 +353,7 @@ export default function UserProfileScreen() {
           ) : null}
         </View>
 
-        <View style={styles.tabsOuter}>
+        <View style={[styles.tabsOuter, bannerUri && styles.tabsOuterFlush]}>
           <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="主页栏目">
             {tabItems.map(({ key, label, Icon }) => {
               const active = tab === key;
@@ -469,7 +502,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  profile: { paddingHorizontal: space.lg, alignItems: 'center' },
+  wideBackOnBanner: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  profile: { paddingHorizontal: space.lg, alignItems: 'center', position: 'relative', overflow: 'hidden', width: '100%' },
+  profileWithBanner: { paddingBottom: 24 },
+  bannerScrim: {
+    ...StyleSheet.absoluteFill,
+    ...(Platform.OS === 'web'
+      ? ({ backgroundImage: 'var(--uc-banner-scrim)' } as any)
+      : { backgroundColor: 'rgba(0,0,0,0.45)' }),
+  },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 40, justifyContent: 'center', maxWidth: '100%' },
   identityCompact: { gap: 20, width: '100%' },
   identityMain: { width: 360, maxWidth: '100%', gap: 4 },
@@ -509,6 +554,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     marginTop: 24,
   },
+  tabsOuterFlush: { marginTop: 0 },
   tabs: {
     width: '100%',
     flexDirection: 'row',
@@ -582,7 +628,7 @@ const styles = StyleSheet.create({
   tileStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   tileStatText: { fontSize: 14, fontWeight: '700', color: '#fff', fontVariant: ['tabular-nums'] },
   empty: { paddingVertical: 48, alignItems: 'center' },
-  emptyText: { fontSize: 13.5, color: colors.mutedForeground },
+  emptyText: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   mediaGridWeb: { width: '100%' },
   feedCol: { width: '100%', maxWidth: 660 + space.lg * 2, alignSelf: 'center', paddingHorizontal: space.lg },
 });

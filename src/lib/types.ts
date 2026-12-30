@@ -7,6 +7,8 @@ export interface UserBrief {
   hue: number;
   /** 头像图片路径 /avatars/{id}.jpg?t=xxx；null 表示色块占位 */
   avatar?: string | null;
+  /** 主页背景图路径 /banners/{id}.jpg?t=xxx；null 表示无背景 */
+  banner?: string | null;
   city?: string;
   role?: string;
   /** 个人简介：列表行与悬停卡第二行展示，替代原来的 @handle */
@@ -40,6 +42,8 @@ export interface PostItem {
   id: number;
   author: UserBrief;
   channel: string;
+  /** 所属模块：home 主页动态 / discussion 讨论话题 */
+  entryType?: 'home' | 'discussion';
   body: string;
   tags: string[];
   likes: number;
@@ -213,13 +217,14 @@ export interface Paged<T> {
   hasMore: boolean;
 }
 
-/** 通知：type = like / reply / follow / system */
+/** 通知：type = like / reply / follow / system / repost / mention / poll / collection */
 export interface NotificationItem {
   id: number;
-  type: 'like' | 'reply' | 'follow' | 'system';
+  type: 'like' | 'reply' | 'follow' | 'system' | 'repost' | 'mention' | 'poll' | 'collection';
   actor?: UserBrief | null;
   body: string;
   href?: string | null;
+  thumbUrl?: string | null;
   read: boolean;
   createdAt: string;
 }
@@ -394,6 +399,8 @@ export interface SearchResult {
 /** 发帖入参 */
 export interface CreatePostPayload {
   channel: string;
+  /** 所属模块：home 主页动态（默认）/ discussion 讨论话题 */
+  entryType?: 'home' | 'discussion';
   body: string;
   tags?: string[];
   image?: string;

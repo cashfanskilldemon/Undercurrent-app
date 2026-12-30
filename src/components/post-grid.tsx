@@ -51,7 +51,7 @@ export function PostGridTile({
               src: `${video}#t=0.5`,
               muted: true,
               playsInline: true,
-              preload: 'auto',
+              preload: 'metadata',
               style: { width: '100%', height: '100%', objectFit: 'cover' } as any,
             })}
             {!minimal ? (

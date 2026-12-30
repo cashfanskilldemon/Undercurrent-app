@@ -127,6 +127,8 @@ function SingleWebImage({ uri, altText, onOpen }: { uri: string; altText?: strin
         createElement('img', {
           src: uri,
           alt: altText || '',
+          loading: 'lazy',
+          decoding: 'async',
           draggable: false,
           'data-testid': 'media-strip-img',
           style: {
@@ -365,6 +367,8 @@ function MediaStrip({ uris, altText, onOpen }: { uris: string[]; altText?: strin
               key: uri,
               src: uri,
               alt: altText || '',
+              loading: 'lazy',
+              decoding: 'async',
               draggable: false,
               'data-strip-idx': i,
               'data-testid': 'media-strip-img',

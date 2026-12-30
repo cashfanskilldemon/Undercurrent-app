@@ -21,7 +21,6 @@ import { formatCount, relativeTime } from '@/lib/format';
 import { useAudioPlayer } from '@/lib/player';
 import { bumpRefresh } from '@/lib/refresh';
 import { useSession } from '@/lib/session';
-import { playCue } from '@/lib/sound';
 import type { Reply, PostDetail } from '@/lib/types';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 import { usePostActions } from '@/lib/use-post-actions';
@@ -100,7 +99,6 @@ export default function PostDetailScreen() {
     if (!id) return;
     try {
       await api.post(`/api/posts/${id}/replies/${replyId}/like`);
-      playCue('dynamic');
       reload(true);
     } catch (e) {
       setReplyErr(e instanceof Error ? e.message : '操作失败');
@@ -518,9 +516,9 @@ const styles = StyleSheet.create({
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   authorMain: { flex: 1, minWidth: 0 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { ...type.title, fontSize: 15.5, color: colors.strong },
+  name: { ...type.title, fontSize: 15, lineHeight: 20, color: colors.strong },
   meta: { ...type.small, color: colors.mutedForeground },
-  bodyText: { ...type.body, fontSize: 15.5, lineHeight: 24, fontWeight: '400', color: colors.strong },
+  bodyText: { ...type.body, fontSize: 15, lineHeight: 24, fontWeight: '400', color: colors.strong },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tag: { ...type.small, fontWeight: '500', color: colors.primary },
   actionDivider: {
@@ -540,7 +538,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  replyHeadText: { fontSize: 13.5, fontWeight: '700', color: colors.strong },
+  replyHeadText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.strong },
   reply: {
     flexDirection: 'row',
     gap: 10,
@@ -551,7 +549,7 @@ const styles = StyleSheet.create({
   },
   replyLast: { borderBottomWidth: 0 },
   replyName: { ...type.label, fontWeight: '600', color: colors.strong },
-  replyBody: { ...type.body, fontSize: 14.5, lineHeight: 22, color: colors.strong, marginTop: 3 },
+  replyBody: { ...type.body, fontSize: 14, lineHeight: 22, color: colors.strong, marginTop: 3 },
   replyFoot: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 },
   replyNested: {
     marginLeft: 42,

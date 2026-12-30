@@ -82,15 +82,15 @@ export const space = {
   xxl: 32,
 } as const;
 
-/** 字号/行高，正文 14/21.5 与 Web 的 0.875rem 对齐 */
+/** 字号/行高，正文 14/22，全部使用整数像素避免 100% 缩放发虚 */
 export const type = {
   display: { fontSize: 20, lineHeight: 24, letterSpacing: 1.6, fontWeight: '700' as const },
   title: { fontSize: 15, lineHeight: 20, fontWeight: '600' as const },
-  body: { fontSize: 14, lineHeight: 21.5, fontWeight: '400' as const },
+  body: { fontSize: 14, lineHeight: 22, fontWeight: '400' as const },
   label: { fontSize: 13, lineHeight: 18, fontWeight: '500' as const },
-  small: { fontSize: 12.5, lineHeight: 18, fontWeight: '400' as const },
-  caption: { fontSize: 11.5, lineHeight: 16, fontWeight: '400' as const },
-  num: { fontSize: 12.5, lineHeight: 18, fontWeight: '400' as const, fontVariant: ['tabular-nums'] as const },
+  small: { fontSize: 13, lineHeight: 18, fontWeight: '400' as const },
+  caption: { fontSize: 12, lineHeight: 16, fontWeight: '400' as const },
+  num: { fontSize: 13, lineHeight: 18, fontWeight: '400' as const, fontVariant: ['tabular-nums'] as const },
 } as const;
 
 /** 互动图标统一 18px / 1.7 描边 */

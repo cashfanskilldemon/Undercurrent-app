@@ -202,8 +202,8 @@ const s = StyleSheet.create({
     gap: 12,
     marginBottom: 2,
   },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: colors.strong },
-  cardDesc: { fontSize: 12.5, lineHeight: 17, color: colors.mutedForeground },
+  cardTitle: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: colors.strong },
+  cardDesc: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   itemTitle: {
     fontSize: 14,
@@ -212,8 +212,8 @@ const s = StyleSheet.create({
     lineHeight: 20,
   },
   itemDesc: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
     color: colors.mutedForeground,
   },
   switchItem: {
@@ -273,7 +273,7 @@ const s = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: 12.5, fontWeight: '600', color: colors.foreground },
+  chipText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.foreground },
   chipTextOn: { color: colors.primaryForeground },
   linkItem: {
     flexDirection: 'row',
@@ -282,5 +282,5 @@ const s = StyleSheet.create({
     paddingVertical: 3,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  trailing: { fontSize: 12.5, color: colors.mutedForeground },
+  trailing: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
 });

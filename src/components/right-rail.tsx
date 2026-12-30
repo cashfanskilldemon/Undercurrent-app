@@ -8,9 +8,9 @@ import { Avatar } from '@/components/avatar';
 import { colors, radius, type } from '@/constants/theme';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/format';
-import type { Meta, PostItem, UserBrief } from '@/lib/types';
+import type { Meta, Paged, PostItem, UserBrief } from '@/lib/types';
 import { RAIL_WIDTH, useBreakpoint } from '@/lib/use-breakpoint';
-import { usePaged, useResource } from '@/lib/use-paged';
+import { useResource } from '@/lib/use-paged';
 
 /** 卡片收起动画时长，与外观菜单的 CLOSE_MS 保持一致 */
 const CARD_EXIT_MS = 180;
@@ -90,23 +90,33 @@ export function RightRail() {
   }, [clearHoverTimers]);
 
   const meta = useResource<Meta>('/api/meta');
-  // 推荐关注：后端按「喜欢的风格 / 艺人」重叠度排序，没兴趣数据时退化为粉丝数
+  // 推荐关注：后端按「喜欢的风格 / 艺人」重叠度排序；仅在接口异常或空结果时回退拉取帖子流
   const rec = useResource<UserBrief[]>('/api/users/recommended?limit=6');
-  // 后端还没更新时（接口 404）退回旧口径：取帖子流前几位不同作者
-  const feed = usePaged<PostItem>('/api/posts', {}, 10);
+  const [fallbackAuthors, setFallbackAuthors] = useState<UserBrief[]>([]);
+  useEffect(() => {
+    if (rec.loading || (rec.data && rec.data.length > 0)) return;
+    let alive = true;
+    api.get<Paged<PostItem>>('/api/posts', { size: 10 })
+      .then((res) => {
+        if (!alive) return;
+        const seen = new Set<number>();
+        const out: UserBrief[] = [];
+        for (const t of res?.list ?? []) {
+          if (seen.has(t.author.id)) continue;
+          seen.add(t.author.id);
+          out.push(t.author);
+          if (out.length === 10) break;
+        }
+        setFallbackAuthors(out);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [rec.loading, rec.data]);
 
-  const people = useMemo(() => {
-    if (rec.data?.length) return rec.data.slice(0, maxPeople);
-    const seen = new Set<number>();
-    const out: UserBrief[] = [];
-    for (const t of feed.items) {
-      if (seen.has(t.author.id)) continue;
-      seen.add(t.author.id);
-      out.push(t.author);
-      if (out.length === maxPeople) break;
-    }
-    return out;
-  }, [rec.data, feed.items, maxPeople]);
+  const people = useMemo(
+    () => (rec.data?.length ? rec.data.slice(0, maxPeople) : fallbackAuthors.slice(0, maxPeople)),
+    [rec.data, fallbackAuthors, maxPeople],
+  );
 
   // RN 的 URL polyfill 对 URLSearchParams 支持不全，这里手拼查询串
   const buildSearchUrl = (q: string, c: AdvancedCriteria) => {
@@ -198,7 +208,7 @@ export function RightRail() {
 
       <View style={styles.recCard}>
       <Text style={[styles.title, { fontSize: titleSize, marginBottom: compactH ? 6 : 10 }]}>推荐关注</Text>
-      {(rec.loading || feed.loading) && !people.length ? (
+      {rec.loading && !people.length ? (
         <Text style={styles.hint}>加载中…</Text>
       ) : null}
       {people.map((p) => {
@@ -451,10 +461,10 @@ const styles = StyleSheet.create({
   personBody: { flex: 1, minWidth: 0 },
   personNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   personName: { ...type.label, color: colors.strong, fontSize: 14, fontWeight: '700', lineHeight: 18, flexShrink: 1 },
-  personHandle: { ...type.small, color: colors.mutedForeground, fontSize: 13, lineHeight: 17, marginTop: 0 },
+  personHandle: { ...type.small, color: colors.mutedForeground, fontSize: 13, lineHeight: 18, marginTop: 0 },
   /** 列表行简介：紧凑行距（参照 Threads 推荐关注） */
   personBio: { ...type.small, color: colors.foreground, fontSize: 13, lineHeight: 18, marginTop: 3 },
-  personMeta: { ...type.caption, color: colors.mutedForeground, fontSize: 12.5, lineHeight: 17, marginTop: 3 },
+  personMeta: { ...type.caption, color: colors.mutedForeground, fontSize: 13, lineHeight: 18, marginTop: 3 },
   followBtn: {
     minWidth: 60,
     paddingHorizontal: 14,
@@ -532,12 +542,12 @@ const styles = StyleSheet.create({
     rowGap: 4,
   },
   footerLine: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 8 },
-  footerText: { ...type.caption, color: colors.mutedForeground, fontSize: 12, lineHeight: 17 },
+  footerText: { ...type.caption, color: colors.mutedForeground, fontSize: 12, lineHeight: 16 },
   footerLink: { textDecorationLine: 'underline' as any, ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null) },
   policyBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.62)', alignItems: 'center', justifyContent: 'center', padding: 20 },
   policyCard: { width: '100%', maxWidth: 380, borderRadius: 16, padding: 20, gap: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
   policyTitle: { fontSize: 16, fontWeight: '700', color: colors.strong },
-  policyBody: { fontSize: 13.5, lineHeight: 20, color: colors.foreground },
+  policyBody: { fontSize: 13, lineHeight: 20, color: colors.foreground },
   policyBtn: { height: 36, borderRadius: radius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   policyBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
 });

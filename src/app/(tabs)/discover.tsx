@@ -210,7 +210,7 @@ export default function DiscoverScreen() {
                     borderColor: colors.border,
                     justifyContent: 'center',
                   }}>
-                  <Text style={{ fontSize: 12.5, color: colors.foreground }}>{term}</Text>
+                  <Text style={{ fontSize: 13, lineHeight: 18, color: colors.foreground }}>{term}</Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -502,8 +502,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 2,
   },
-  blockTitle: { fontSize: 15.5, fontWeight: '700', color: colors.strong },
-  sectionCount: { fontSize: 12.5, color: colors.mutedForeground },
+  blockTitle: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: colors.strong },
+  sectionCount: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
   searchSection: { marginBottom: 22, gap: 6 },
 
   artistRow: {
@@ -520,8 +520,8 @@ const styles = StyleSheet.create({
   artistMain: { flex: 1, minWidth: 0, gap: 2 },
   artistNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   artistName: { fontSize: 15, fontWeight: '700', color: colors.strong, flexShrink: 1 },
-  artistMeta: { fontSize: 12.5, color: colors.mutedForeground },
-  artistBio: { fontSize: 12.5, color: colors.foreground, marginTop: 1 },
+  artistMeta: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
+  artistBio: { fontSize: 13, lineHeight: 18, color: colors.foreground, marginTop: 1 },
   artistFollowers: { fontSize: 12, color: colors.mutedForeground, marginTop: 1 },
   artistRight: { alignItems: 'flex-end', gap: 4 },
   artistFollowersRight: { fontSize: 11, color: colors.mutedForeground },

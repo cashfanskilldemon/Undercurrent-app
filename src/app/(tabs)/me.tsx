@@ -7,6 +7,7 @@ import {
   Disc3,
   Folder,
   FolderPlus,
+  ImagePlus,
   LayoutGrid,
   Link2,
   Pencil,
@@ -14,9 +15,10 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react-native';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { createElement, useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Modal,
   Platform,
@@ -37,14 +39,14 @@ import { FollowListSheet } from '@/components/follow-list';
 import { HighlightCircle } from '@/components/highlight-circle';
 import { confirmDanger } from '@/components/moderation-modals';
 import { PostCard } from '@/components/post-card';
-import { PostGridTile } from '@/components/post-grid';
+import { PostGridTile, mediaUri } from '@/components/post-grid';
 import { ProfileMusicSection } from '@/components/profile-music';
 import { RegionPicker } from '@/components/region-picker';
 import { FolderNameModal, showActionToast } from '@/components/save-folder-modal';
 import { StoryCreatorModal } from '@/components/story-creator';
 import { StoryViewerModal } from '@/components/story-viewer';
 import { UploadTrackModal } from '@/components/upload-track-modal';
-import { pickAndUploadAvatar } from '@/lib/avatar-upload';
+import { pickAndUploadAvatar, pickAndUploadBanner } from '@/lib/avatar-upload';
 import { colors, radius, space, type } from '@/constants/theme';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/format';
@@ -115,6 +117,7 @@ function EditProfileModal({
   const [error, setError] = useState<string | null>(null);
   const [avatarMenu, setAvatarMenu] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [bannerBusy, setBannerBusy] = useState(false);
   // 二级填写层：点某一行弹出「编辑 XX」（参照 Threads 编辑页）
   const [field, setField] = useState<'name' | 'handle' | 'bio' | 'city' | null>(null);
   // 链接三级菜单：编辑主页 → 链接列表 → 添加链接
@@ -204,6 +207,33 @@ function EditProfileModal({
     }
   };
 
+  const uploadBanner = async () => {
+    setBannerBusy(true);
+    setError(null);
+    try {
+      const result = await pickAndUploadBanner(profile.id);
+      if (result.ok) onAvatarChanged();
+      else setError(`背景图上传失败：${result.error ?? '未知错误'}`);
+    } finally {
+      setBannerBusy(false);
+    }
+  };
+
+  const removeBanner = async () => {
+    setBannerBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/api/users/${profile.id}/banner`);
+      onAvatarChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '移除背景图失败');
+    } finally {
+      setBannerBusy(false);
+    }
+  };
+
+  const bannerUri = mediaUri(profile.banner);
+
   const submit = async (close = true) => {
     if (!nickname.trim()) {
       setError('昵称不能为空');
@@ -285,9 +315,60 @@ function EditProfileModal({
               ) : null}
             </View>
 
+            <View style={styles.bannerEditWrap}>
+              <View style={[styles.bannerEditBox, !bannerUri && styles.bannerEditEmpty]}>
+                {bannerUri ? (
+                  Platform.OS === 'web'
+                    ? createElement('img', {
+                        src: bannerUri,
+                        alt: '',
+                        style: {
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          objectPosition: 'center',
+                          display: 'block',
+                        },
+                      })
+                    : <Image source={{ uri: bannerUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                ) : null}
+                {bannerUri ? <View pointerEvents="none" style={styles.bannerEditScrim} /> : null}
+                <Pressable
+                  testID="profile-banner-trigger"
+                  onPress={uploadBanner}
+                  disabled={bannerBusy}
+                  style={styles.bannerEditHit}>
+                  {bannerBusy ? (
+                    <ActivityIndicator size="small" color={bannerUri ? '#fff' : colors.foreground} />
+                  ) : !bannerUri ? (
+                    <View style={styles.bannerEditPlaceholder}>
+                      <ImagePlus size={16} color={colors.mutedForeground} strokeWidth={1.9} />
+                      <Text style={styles.bannerEditPlaceholderText}>添加背景图片</Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+                {bannerUri && !bannerBusy ? (
+                  <View style={styles.bannerEditActions}>
+                    <Pressable onPress={uploadBanner} hitSlop={6} style={styles.bannerEditPill}>
+                      <Text style={styles.bannerEditPillText}>更换背景</Text>
+                    </Pressable>
+                    <Pressable
+                      testID="profile-banner-remove"
+                      onPress={removeBanner}
+                      hitSlop={6}
+                      style={[styles.bannerEditPill, styles.bannerEditRemovePill]}>
+                      <Text style={styles.bannerEditPillText}>移除</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+
             <ScrollView
               showsVerticalScrollIndicator={false}
-              style={{ maxHeight: Math.max(200, Math.round(winH * 0.88) - 170) }}>
+              style={{ maxHeight: Math.max(180, Math.round(winH * 0.88) - 268) }}>
               <Pressable testID="profile-edit-name" style={styles.editRow} onPress={() => setField('name')}>
                 <Text style={styles.editLabel}>名字</Text>
                 <Text style={styles.editValue}>{nickname || '未设置'}</Text>
@@ -635,12 +716,40 @@ export default function MeScreen() {
     }
   }
 
+  const bannerUri = mediaUri(me?.banner);
+
   return (
     <View style={styles.screen}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + (playingTrack ? 104 : 44) }}>
-        <View style={[styles.profile, { paddingTop: wide ? 40 : insets.top + 16 }]}>
+        <View
+          style={[
+            styles.profile,
+            bannerUri && styles.profileWithBanner,
+            { paddingTop: wide ? 40 : insets.top + 16 },
+          ]}>
+          {bannerUri ? (
+            <>
+              {Platform.OS === 'web'
+                ? createElement('img', {
+                    src: bannerUri,
+                    alt: '',
+                    style: {
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      objectPosition: 'center',
+                      display: 'block',
+                      pointerEvents: 'none',
+                    },
+                  })
+                : <Image source={{ uri: bannerUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
+              <View pointerEvents="none" style={styles.bannerScrim} />
+            </>
+          ) : null}
           <View style={[styles.identity, !wide && styles.identityCompact]}>
             <Avatar name={me?.name ?? '我'} hue={me?.hue ?? 122} avatar={me?.avatar} size={wide ? 160 : 96} />
             <View style={[styles.identityMain, !wide && styles.identityMainCompact]}>
@@ -736,7 +845,7 @@ export default function MeScreen() {
         </View>
 
         {/* 从左到右纯图标：图视频 | 文字 | 音乐 | 收藏 */}
-        <View style={styles.tabsOuter}>
+        <View style={[styles.tabsOuter, bannerUri && styles.tabsOuterFlush]}>
           <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="主页栏目">
             {tabItems.map(({ key, label, Icon }) => {
               const active = tab === key;
@@ -1081,7 +1190,14 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   title: { ...type.title, color: colors.foreground, fontSize: 16, fontWeight: '700' },
-  profile: { paddingHorizontal: space.lg, paddingTop: 28, alignItems: 'center' },
+  profile: { paddingHorizontal: space.lg, paddingTop: 28, alignItems: 'center', position: 'relative', overflow: 'hidden', width: '100%' },
+  profileWithBanner: { paddingBottom: 24 },
+  bannerScrim: {
+    ...StyleSheet.absoluteFill,
+    ...(Platform.OS === 'web'
+      ? ({ backgroundImage: 'var(--uc-banner-scrim)' } as any)
+      : { backgroundColor: 'rgba(0,0,0,0.45)' }),
+  },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 40, justifyContent: 'center', width: '100%', maxWidth: 660 },
   identityCompact: { gap: 18 },
   identityMain: { flex: 1, minWidth: 0, maxWidth: 360, gap: 4 },
@@ -1110,7 +1226,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
-  actionText: { fontSize: 13.5, fontWeight: '600', color: colors.strong },
+  actionText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.strong },
   actionIconBtn: {
     width: 40,
     height: 40,
@@ -1130,6 +1246,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     marginTop: 24,
   },
+  tabsOuterFlush: { marginTop: 0 },
   tabs: {
     width: '100%',
     flexDirection: 'row',
@@ -1145,7 +1262,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
-  tabLabel: { fontSize: 13, fontWeight: '500', color: colors.mutedForeground },
+  tabLabel: { fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.mutedForeground },
   tabLabelActive: { fontWeight: '700', color: colors.strong },
   tabBar: {
     position: 'absolute',
@@ -1182,7 +1299,7 @@ const styles = StyleSheet.create({
   tileStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   tileStatText: { fontSize: 14, fontWeight: '700', color: '#fff', fontVariant: ['tabular-nums'] },
   empty: { paddingVertical: 52, alignItems: 'center', gap: 10 },
-  emptyText: { fontSize: 13.5, color: colors.mutedForeground },
+  emptyText: { fontSize: 13, color: colors.mutedForeground },
   mediaGridWeb: { width: '100%' },
   feedCol: {
     width: '100%',
@@ -1248,7 +1365,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer', flexShrink: 0 } as any) : null),
   },
   folderAddText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '600',
     color: colors.strong,
   },
@@ -1266,7 +1383,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   folderMetaLeft: { flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 },
-  folderMetaTitle: { fontSize: 13.5, fontWeight: '700', color: colors.strong },
+  folderMetaTitle: { fontSize: 13, fontWeight: '700', color: colors.strong },
   folderMetaCount: { fontSize: 12, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
   folderMetaBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   folderMetaBtn: {
@@ -1334,6 +1451,50 @@ const styles = StyleSheet.create({
   avatarMenuRemoveItem: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   avatarMenuText: { fontSize: 13, color: colors.foreground },
   avatarMenuRemove: { fontSize: 13, color: colors.destructive },
+  bannerEditWrap: { paddingBottom: 12 },
+  bannerEditBox: {
+    height: 86,
+    borderRadius: 12,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: colors.elevated,
+  },
+  bannerEditEmpty: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.borderStrong,
+  },
+  bannerEditScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  bannerEditHit: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  bannerEditPlaceholder: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  bannerEditPlaceholderText: { fontSize: 13, fontWeight: '500', color: colors.mutedForeground },
+  bannerEditActions: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  bannerEditPill: {
+    height: 26,
+    paddingHorizontal: 10,
+    borderRadius: radius.full,
+    backgroundColor: 'rgba(0,0,0,0.58)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  bannerEditRemovePill: { backgroundColor: 'rgba(217,45,58,0.82)' },
+  bannerEditPillText: { fontSize: 12, fontWeight: '600', color: '#ffffff' },
   /** 每行：上标签、下值，底部分隔线（参照 Threads 编辑页） */
   editRow: {
     paddingVertical: 12,
@@ -1404,7 +1565,7 @@ const styles = StyleSheet.create({
   doneText: { fontSize: 14, fontWeight: '700', color: colors.background },
   guest: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: 10 },
   guestTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground },
-  guestHint: { fontSize: 12.5, color: colors.mutedForeground, textAlign: 'center', lineHeight: 20, maxWidth: 320 },
+  guestHint: { fontSize: 12, color: colors.mutedForeground, textAlign: 'center', lineHeight: 20, maxWidth: 320 },
   loginBtn: {
     marginTop: space.sm,
     height: 40,

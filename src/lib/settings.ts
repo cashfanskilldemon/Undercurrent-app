@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
 export type ServerSettings = {
@@ -93,6 +94,10 @@ const SERVER_CACHE_KEY = 'uc_server_settings_cache_v1';
 const SEARCH_HISTORY_KEY = 'uc_search_history';
 const RECENT_TRACKS_KEY = 'uc_recent_track_ids';
 
+let cachedServerSettings: ServerSettings | null = null;
+const settingsListeners = new Set<() => void>();
+const emitServerSettings = () => settingsListeners.forEach((fn) => fn());
+
 export function readLocalPrefs(): LocalPrefs {
   if (Platform.OS !== 'web' || typeof localStorage === 'undefined') {
     return { ...DEFAULT_LOCAL_PREFS };
@@ -136,32 +141,56 @@ export function saveLocalPrefs(patch: Partial<LocalPrefs>): LocalPrefs {
 }
 
 export function readServerSettingsCache(): ServerSettings {
+  if (cachedServerSettings) return cachedServerSettings;
   if (Platform.OS !== 'web' || typeof localStorage === 'undefined') {
-    return DEFAULT_SERVER_SETTINGS;
+    cachedServerSettings = DEFAULT_SERVER_SETTINGS;
+    return cachedServerSettings;
   }
   try {
     const raw = localStorage.getItem(SERVER_CACHE_KEY);
-    if (!raw) return DEFAULT_SERVER_SETTINGS;
+    if (!raw) {
+      cachedServerSettings = DEFAULT_SERVER_SETTINGS;
+      return cachedServerSettings;
+    }
     const s = JSON.parse(raw) as Partial<ServerSettings>;
-    return {
+    cachedServerSettings = {
       accountEmail: s.accountEmail ?? null,
       privacy: { ...DEFAULT_SERVER_SETTINGS.privacy, ...s.privacy },
       moderation: { ...DEFAULT_SERVER_SETTINGS.moderation, ...s.moderation },
       notifications: { ...DEFAULT_SERVER_SETTINGS.notifications, ...s.notifications },
       creator: { ...DEFAULT_SERVER_SETTINGS.creator, ...s.creator },
     };
+    return cachedServerSettings;
   } catch {
-    return DEFAULT_SERVER_SETTINGS;
+    cachedServerSettings = DEFAULT_SERVER_SETTINGS;
+    return cachedServerSettings;
   }
 }
 
 export function saveServerSettingsCache(s: ServerSettings): void {
-  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(SERVER_CACHE_KEY, JSON.stringify(s));
-  } catch {
-    // 隐私模式忽略
+  cachedServerSettings = s;
+  if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(SERVER_CACHE_KEY, JSON.stringify(s));
+    } catch {
+      // 隐私模式忽略
+    }
   }
+  emitServerSettings();
+}
+
+function subscribeServerSettings(fn: () => void) {
+  settingsListeners.add(fn);
+  return () => settingsListeners.delete(fn);
+}
+
+/** 订阅服务端设置缓存（开关变更后角标等 UI 立即生效） */
+export function useServerSettings(): ServerSettings {
+  return useSyncExternalStore(
+    subscribeServerSettings,
+    readServerSettingsCache,
+    () => DEFAULT_SERVER_SETTINGS,
+  );
 }
 
 /** 判断当前本地时间是否处于免打扰时段（兼容跨夜如 23:00 → 08:00） */

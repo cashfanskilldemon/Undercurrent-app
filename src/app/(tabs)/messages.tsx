@@ -2,19 +2,26 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ArrowUp,
+  AtSign,
   BadgeCheck,
+  BarChart2,
   Bell,
+  Bookmark,
   BookmarkPlus,
   Check,
+  ChevronRight,
+  CircleDot,
   Heart,
   MessageCircle,
+  Repeat2,
   Search,
+  SlidersHorizontal,
   Sparkles,
   SquarePen,
   UserPlus,
   X,
 } from 'lucide-react-native';
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -41,6 +48,7 @@ import {
 import { EmbeddedTrackCard } from '@/components/embedded-track-card';
 import { ErrorView } from '@/components/feedback';
 import { ForwardedPostCard } from '@/components/forward-post-modal';
+import { NotificationSettingsModal } from '@/components/notification-settings-modal';
 import { mediaUri } from '@/components/post-grid';
 import { colors, radius } from '@/constants/theme';
 import { api } from '@/lib/api';
@@ -48,22 +56,156 @@ import { relativeTime } from '@/lib/format';
 import { downscaleDataUrl, pickImageDataUrl, uploadDataUrl } from '@/lib/image-upload';
 import { useAudioPlayer } from '@/lib/player';
 import { useSession } from '@/lib/session';
+import { useServerSettings } from '@/lib/settings';
 import type {
   ConversationItem,
   DirectMessageItem,
   NotificationItem,
   NotificationPage,
+  UserBrief,
   UserProfile,
 } from '@/lib/types';
 import { setDmUnreadCount, setUnreadCount } from '@/lib/unread';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
-const NOTIF_ICONS = {
+const NOTIF_ICONS: Record<string, typeof Bell> = {
   like: Heart,
   reply: MessageCircle,
   follow: UserPlus,
   system: Sparkles,
-} as const;
+  repost: Repeat2,
+  mention: AtSign,
+  poll: BarChart2,
+  collection: Bookmark,
+};
+
+type NotifFilter = 'all' | 'unread' | 'reply' | 'like' | 'follow' | 'repost' | 'mention' | 'poll' | 'collection' | 'system';
+
+const NOTIF_FILTERS: { key: NotifFilter; label: string; Icon: typeof Bell }[] = [
+  { key: 'all', label: '全部', Icon: Bell },
+  { key: 'unread', label: '未读', Icon: CircleDot },
+  { key: 'reply', label: '回复与评论', Icon: MessageCircle },
+  { key: 'like', label: '点赞', Icon: Heart },
+  { key: 'follow', label: '关注', Icon: UserPlus },
+  { key: 'repost', label: '转发与引用', Icon: Repeat2 },
+  { key: 'mention', label: '提及', Icon: AtSign },
+  { key: 'poll', label: '投票', Icon: BarChart2 },
+  { key: 'collection', label: '合集', Icon: Bookmark },
+  { key: 'system', label: '系统', Icon: Sparkles },
+];
+
+function notifBucket(raw?: string | null): '今天' | '本周' | '更早' {
+  const ms = parseTimeMs(raw);
+  if (!ms) return '更早';
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (ms >= startToday) return '今天';
+  if (ms >= startToday - 6 * 24 * 60 * 60 * 1000) return '本周';
+  return '更早';
+}
+
+function normalizeNotifHref(href?: string | null): string | null {
+  if (!href) return null;
+  const h = href.trim().replace('/threads/', '/post/').replace('/posts/', '/post/');
+  return h || null;
+}
+
+function splitNotifBody(item: NotificationItem): { verb: string; quote: string } {
+  let raw = (item.body ?? '').trim();
+  const actorName = item.actor?.name?.trim();
+  if (actorName && raw.startsWith(`${actorName} `)) {
+    raw = raw.slice(actorName.length + 1).trim();
+  }
+  if (item.type === 'like') {
+    const m = raw.match(/^(赞了你的(?:帖子|回复|作品))「(.+?)」?$/);
+    if (m) return { verb: m[1], quote: m[2].trim() };
+    if (/^赞了你的(?:帖子|回复|作品)$/.test(raw)) return { verb: raw, quote: '' };
+    return { verb: raw || '赞了你的内容', quote: '' };
+  }
+  if (item.type === 'reply') {
+    const fallbackVerb = item.href?.includes('/track/') ? '评论了你的作品' : '回复了你';
+    const m = raw.match(/^(?:回复了你|评论了你的作品)[：:]\s*(.+)$/);
+    if (m) return { verb: fallbackVerb, quote: m[1].trim() };
+    return { verb: fallbackVerb, quote: raw };
+  }
+  if (item.type === 'follow') {
+    return { verb: raw || '关注了你', quote: '' };
+  }
+  if (item.type === 'collection') {
+    const m = raw.match(/^(收藏了你的(?:专辑|歌单))「(.+?)」?$/);
+    if (m) return { verb: m[1], quote: m[2].trim() };
+  }
+  return { verb: raw, quote: '' };
+}
+
+type NotifGroupItem = {
+  key: string;
+  ids: number[];
+  unreadIds: number[];
+  primary: NotificationItem;
+  actors: UserBrief[];
+  verb: string;
+  quote: string;
+  thumbUrl: string | null;
+  isAgg: boolean;
+  read: boolean;
+};
+
+const TARGET_HREF_RE = /^\/(?:post|track)\/\d+(?:$|[/?#])/;
+
+function groupNotifs(rows: NotificationItem[]): NotifGroupItem[] {
+  const groups: NotifGroupItem[] = [];
+  const likeMap = new Map<string, NotifGroupItem>();
+  for (const n of rows) {
+    const { verb, quote } = splitNotifBody(n);
+    const normHref = normalizeNotifHref(n.href);
+    const canAgg = n.type === 'like' && normHref != null && TARGET_HREF_RE.test(normHref);
+    if (canAgg) {
+      const key = `like|${normHref}|${verb}`;
+      const existing = likeMap.get(key);
+      if (existing) {
+        existing.ids.push(n.id);
+        if (!n.read) existing.unreadIds.push(n.id);
+        existing.read = existing.unreadIds.length === 0;
+        if (!existing.thumbUrl && n.thumbUrl) existing.thumbUrl = n.thumbUrl;
+        if (!existing.quote && quote) existing.quote = quote;
+        if (n.actor && !existing.actors.some((a) => a.id === n.actor!.id)) {
+          existing.actors.push(n.actor);
+        }
+        existing.isAgg = existing.actors.length > 1;
+        continue;
+      }
+      const g: NotifGroupItem = {
+        key,
+        ids: [n.id],
+        unreadIds: n.read ? [] : [n.id],
+        primary: n,
+        actors: n.actor ? [n.actor] : [],
+        verb,
+        quote,
+        thumbUrl: n.thumbUrl ?? null,
+        isAgg: false,
+        read: n.read,
+      };
+      likeMap.set(key, g);
+      groups.push(g);
+      continue;
+    }
+    groups.push({
+      key: `single|${n.id}`,
+      ids: [n.id],
+      unreadIds: n.read ? [] : [n.id],
+      primary: n,
+      actors: n.actor ? [n.actor] : [],
+      verb,
+      quote,
+      thumbUrl: n.thumbUrl ?? null,
+      isAgg: false,
+      read: n.read,
+    });
+  }
+  return groups;
+}
 
 const GAP_DIVIDER_MS = 5 * 60 * 1000;
 
@@ -105,7 +247,7 @@ export default function MessagesScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ to?: string; tab?: string }>();
   const insets = useSafeAreaInsets();
-  const { wide } = useBreakpoint();
+  const { wide, width } = useBreakpoint();
   const { userId } = useSession();
   const { current: playingTrack } = useAudioPlayer();
 
@@ -135,6 +277,13 @@ export default function MessagesScreen() {
   const [notifs, setNotifs] = useState<NotificationItem[]>([]);
   const [notifUnread, setNotifUnread] = useState(0);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<NotifFilter>('all');
+  const [notifPrefOpen, setNotifPrefOpen] = useState(false);
+  const serverSettings = useServerSettings();
+  const dmNotifyEnabled = serverSettings.notifications.dm;
+  const hasLoadedConvsRef = useRef(false);
+  const [followMap, setFollowMap] = useState<Record<number, boolean>>({});
+  const fetchedFollowIdsRef = useRef<Set<number>>(new Set());
 
   const [newOpen, setNewOpen] = useState(false);
   const [openErr, setOpenErr] = useState<string | null>(null);
@@ -146,14 +295,18 @@ export default function MessagesScreen() {
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSnapConvRef = useRef<number | null>(null);
   const activeIdRef = useRef<number | null>(null);
+  const convsRef = useRef<ConversationItem[]>([]);
   const convCountRef = useRef(0);
+  const notifUnreadRef = useRef(0);
   const lastMsgIdRef = useRef<number>(0);
   const openedHandleRef = useRef<string | null>(null);
   const focusedRef = useRef(true);
   const [threadReady, setThreadReady] = useState(true);
 
   activeIdRef.current = activeId;
+  convsRef.current = convs;
   convCountRef.current = convs.length;
+  notifUnreadRef.current = notifUnread;
 
   const scrollToBottom = useCallback((animated = false) => {
     if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
@@ -167,9 +320,20 @@ export default function MessagesScreen() {
     if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
   }, []);
 
-  const syncDmBadge = useCallback((list: ConversationItem[]) => {
-    setDmUnreadCount(list.reduce((sum, c) => sum + (c.unreadCount || 0), 0));
-  }, []);
+  const syncDmBadge = useCallback(
+    (list: ConversationItem[]) => {
+      setDmUnreadCount(dmNotifyEnabled ? list.reduce((sum, c) => sum + (c.unreadCount || 0), 0) : 0);
+    },
+    [dmNotifyEnabled],
+  );
+
+  useEffect(() => {
+    if (!dmNotifyEnabled) {
+      setDmUnreadCount(0);
+    } else if (hasLoadedConvsRef.current) {
+      syncDmBadge(convs);
+    }
+  }, [convs, dmNotifyEnabled, syncDmBadge]);
 
   const loadConversations = useCallback(
     async (silent = false) => {
@@ -177,6 +341,7 @@ export default function MessagesScreen() {
       if (!silent) setConvLoading(true);
       try {
         const list = await api.get<ConversationItem[]>('/api/messages/conversations');
+        hasLoadedConvsRef.current = true;
         setConvs(list);
         syncDmBadge(list);
         setConvError(null);
@@ -193,11 +358,10 @@ export default function MessagesScreen() {
     async (convId: number) => {
       try {
         await api.post(`/api/messages/conversations/${convId}/read`);
-        setConvs((prev) => {
-          const next = prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c));
-          syncDmBadge(next);
-          return next;
-        });
+        const next = convsRef.current.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c));
+        convsRef.current = next;
+        setConvs(next);
+        syncDmBadge(next);
       } catch {
         // 静默
       }
@@ -531,24 +695,94 @@ export default function MessagesScreen() {
     }
   };
 
-  const openNotif = async (item: NotificationItem) => {
-    if (!item.read) {
-      try {
-        await api.post(`/api/notifications/${item.id}/read`);
-        setNotifs((prev) => prev.map((n) => (n.id === item.id ? { ...n, read: true } : n)));
-        setNotifUnread((n) => {
-          const next = Math.max(0, n - 1);
-          setUnreadCount(next);
-          return next;
-        });
-      } catch {
-        // 静默
-      }
+  const markNotifIdsRead = async (ids: number[]) => {
+    const uniq = Array.from(new Set(ids));
+    if (!uniq.length) return;
+    const idSet = new Set(uniq);
+    const prevRows = notifs;
+    const delta = prevRows.filter((n) => idSet.has(n.id) && !n.read).length;
+    if (delta === 0) return;
+    setNotifs((prev) => prev.map((n) => (idSet.has(n.id) ? { ...n, read: true } : n)));
+    const next = Math.max(0, notifUnreadRef.current - delta);
+    notifUnreadRef.current = next;
+    setNotifUnread(next);
+    setUnreadCount(next);
+    await Promise.allSettled(uniq.map((id) => api.post(`/api/notifications/${id}/read`)));
+  };
+
+  const openNotif = async (group: NotifGroupItem) => {
+    if (group.unreadIds.length > 0) {
+      await markNotifIdsRead(group.unreadIds);
     }
-    if (item.href) {
-      router.push(item.href.replace('/threads/', '/post/').replace('/posts/', '/post/') as any);
+    const item = group.primary;
+    const href = normalizeNotifHref(item.href);
+    if (href) {
+      router.push(href as any);
+    } else if (item.type === 'follow' && item.actor?.handle) {
+      router.push(`/u/${item.actor.handle}` as any);
     }
   };
+
+  // 为关注通知异步补齐当前是否已回关的状态（无需改动后端接口）
+  useEffect(() => {
+    if (!userId || mode !== 'notif') return;
+    const missing = notifs
+      .filter((n) => n.type === 'follow' && n.actor?.id && n.actor.handle && !fetchedFollowIdsRef.current.has(n.actor.id))
+      .map((n) => n.actor!);
+    const uniq = Array.from(new Map(missing.map((a) => [a.id, a])).values());
+    if (!uniq.length) return;
+    for (const a of uniq) fetchedFollowIdsRef.current.add(a.id);
+    let alive = true;
+    for (const a of uniq) {
+      api
+        .get<UserProfile>(`/api/users/by-handle/${encodeURIComponent(a.handle)}`)
+        .then((u) => {
+          if (alive && u) setFollowMap((prev) => ({ ...prev, [a.id]: Boolean(u.followed) }));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [userId, mode, notifs]);
+
+  const toggleFollowBack = useCallback(async (actorId: number) => {
+    const prevVal = Boolean(followMap[actorId]);
+    setFollowMap((prev) => ({ ...prev, [actorId]: !prevVal }));
+    try {
+      const r = await api.post<{ followed: boolean }>(`/api/users/${actorId}/follow`);
+      setFollowMap((prev) => ({ ...prev, [actorId]: Boolean(r.followed) }));
+    } catch {
+      setFollowMap((prev) => ({ ...prev, [actorId]: prevVal }));
+    }
+  }, [followMap]);
+
+  const notifCounts = useMemo(() => {
+    const c: Record<NotifFilter, number> = {
+      all: 0,
+      unread: 0,
+      reply: 0,
+      like: 0,
+      follow: 0,
+      repost: 0,
+      mention: 0,
+      poll: 0,
+      collection: 0,
+      system: 0,
+    };
+    for (const n of notifs) {
+      c.all += n.read ? 0 : 1;
+      if (!n.read) c.unread += 1;
+      if (n.type in c && !n.read) c[n.type as NotifFilter] += 1;
+    }
+    return c;
+  }, [notifs]);
+
+  const filteredNotifs = useMemo(() => {
+    if (notifFilter === 'all') return notifs;
+    if (notifFilter === 'unread') return notifs.filter((n) => !n.read);
+    return notifs.filter((n) => n.type === notifFilter);
+  }, [notifs, notifFilter]);
 
   const filteredConvs = useMemo(() => {
     const q = filterQ.trim().toLowerCase();
@@ -567,7 +801,7 @@ export default function MessagesScreen() {
   const firstUnreadConv = convs.find((c) => c.unreadCount > 0) ?? null;
   const freeLeft = activeConv?.remainingFreeMessages ?? null;
   const quotaBlocked = freeLeft != null && freeLeft <= 0;
-  const dmUnreadTotal = convs.reduce((s, c) => s + (c.unreadCount || 0), 0);
+  const dmUnreadTotal = dmNotifyEnabled ? convs.reduce((s, c) => s + (c.unreadCount || 0), 0) : 0;
   const unreadConvCount = convs.filter((c) => c.unreadCount > 0).length;
   const bottomOffset = playingTrack ? 70 : 0;
 
@@ -681,22 +915,31 @@ export default function MessagesScreen() {
                   </Pressable>
                 </View>
 
-                <View style={styles.filterChips}>
+                <View style={styles.dmSegmentTrack}>
                   <Pressable
                     testID="uc-dm-filter-all"
                     onPress={() => setDmFilter('all')}
-                    style={[styles.filterChip, dmFilter === 'all' && styles.filterChipOn]}>
-                    <Text style={[styles.filterChipText, dmFilter === 'all' && styles.filterChipTextOn]}>
+                    style={[styles.dmSegmentBtn, dmFilter === 'all' && styles.dmSegmentBtnOn]}>
+                    <Text style={[styles.dmSegmentText, dmFilter === 'all' && styles.dmSegmentTextOn]}>
                       全部
                     </Text>
                   </Pressable>
                   <Pressable
                     testID="uc-dm-filter-unread"
                     onPress={() => setDmFilter('unread')}
-                    style={[styles.filterChip, dmFilter === 'unread' && styles.filterChipOn]}>
-                    <Text style={[styles.filterChipText, dmFilter === 'unread' && styles.filterChipTextOn]}>
-                      {unreadConvCount > 0 ? `未读 ${unreadConvCount}` : '未读'}
+                    style={[styles.dmSegmentBtn, dmFilter === 'unread' && styles.dmSegmentBtnOn]}>
+                    <Text style={[styles.dmSegmentText, dmFilter === 'unread' && styles.dmSegmentTextOn]}>
+                      未读
                     </Text>
+                    {unreadConvCount > 0 ? (
+                      <Text
+                        style={[
+                          styles.dmSegmentCount,
+                          dmFilter === 'unread' && styles.dmSegmentCountOn,
+                        ]}>
+                        {unreadConvCount}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 </View>
 
@@ -789,37 +1032,73 @@ export default function MessagesScreen() {
               </>
             ) : !wide ? (
               <NotifList
-                items={notifs}
+                items={filteredNotifs}
+                filter={notifFilter}
+                counts={notifCounts}
                 unread={notifUnread}
                 loading={notifLoading}
+                followMap={followMap}
+                onFilterChange={setNotifFilter}
+                onToggleFollow={toggleFollowBack}
                 onReadAll={readAllNotifs}
+                onMarkRead={markNotifIdsRead}
                 onOpen={openNotif}
+                showMobileFilters
               />
             ) : (
-              <View style={styles.notifSideHint}>
-                <Text style={styles.emptyHint}>
-                  {notifUnread > 0 ? `${notifUnread} 条互动未读` : '所有互动提醒都已读'}
-                </Text>
-                <Pressable
-                  onPress={readAllNotifs}
-                  disabled={notifUnread === 0}
-                  style={[styles.ghostPill, notifUnread === 0 && { opacity: 0.4 }]}>
-                  <Text style={styles.ghostPillText}>全部已读</Text>
-                </Pressable>
-              </View>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                style={styles.convScroll}
+                contentContainerStyle={styles.notifNavList}>
+                {NOTIF_FILTERS.map(({ key, label, Icon }) => {
+                  const active = notifFilter === key;
+                  const badgeCount = key === 'all' ? 0 : notifCounts[key];
+                  return (
+                    <Pressable
+                      key={key}
+                      testID={`uc-notif-filter-${key}`}
+                      onPress={() => setNotifFilter(key)}
+                      style={[styles.notifNavItem, active && styles.convRowActive]}>
+                      <Icon
+                        size={17}
+                        strokeWidth={active ? 2.2 : 1.85}
+                        color={active ? colors.strong : colors.mutedForeground}
+                      />
+                      <Text style={[styles.notifNavLabel, active && styles.notifNavLabelActive]}>
+                        {label}
+                      </Text>
+                      {badgeCount > 0 ? (
+                        <View style={styles.tabBadge}>
+                          <Text style={styles.tabBadgeText}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
             )}
           </View>
         ) : null}
 
         {/* 右栏：对话气泡区 或 通知流 */}
         {mode === 'notif' && wide ? (
-          <View style={styles.chatPane}>
+          <View style={styles.notifPane}>
             <NotifList
-              items={notifs}
+              items={filteredNotifs}
+              allItems={notifs}
+              filter={notifFilter}
+              counts={notifCounts}
               unread={notifUnread}
               loading={notifLoading}
+              followMap={followMap}
+              viewportWidth={width}
+              onFilterChange={setNotifFilter}
+              onToggleFollow={toggleFollowBack}
               onReadAll={readAllNotifs}
+              onMarkRead={markNotifIdsRead}
               onOpen={openNotif}
+              onOpenUser={(handle) => router.push(`/u/${handle}` as any)}
+              onOpenSettings={() => setNotifPrefOpen(true)}
               showHeader
             />
           </View>
@@ -904,13 +1183,14 @@ export default function MessagesScreen() {
                       scrollRef.current?.scrollToEnd({ animated: false });
                     }
                   }}>
+                  <View style={styles.msgContentInner}>
                   {hasMoreHistory && messages.length > 0 ? (
                     <Pressable
                       testID="uc-dm-load-older"
                       onPress={loadOlderMessages}
                       disabled={loadingOlder}
                       style={{ alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 14 }}>
-                      <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>
+                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                         {loadingOlder ? '加载中…' : '加载更早消息'}
                       </Text>
                     </Pressable>
@@ -994,12 +1274,7 @@ export default function MessagesScreen() {
                               if (kind === 'image' && m.mediaUrl) {
                                 const uri = mediaUri(m.mediaUrl);
                                 return uri ? (
-                                  <Pressable
-                                    testID="uc-dm-img-msg"
-                                    onPress={() => setLightboxUri(uri)}
-                                    style={styles.chatImgWrap}>
-                                    <Image source={{ uri }} style={styles.chatImg} resizeMode="cover" fadeDuration={0} />
-                                  </Pressable>
+                                  <ChatImage uri={uri} onPress={() => setLightboxUri(uri)} />
                                 ) : null;
                               }
                               if (kind === 'track' && m.track) {
@@ -1038,23 +1313,25 @@ export default function MessagesScreen() {
                       );
                     })
                   )}
+                  </View>
                 </ScrollView>
 
-                {sendErr ? <Text style={styles.sendErr}>{sendErr}</Text> : null}
-
-                {freeLeft != null ? (
-                  <View
-                    testID="uc-dm-quota-bar"
-                    style={[styles.quotaBar, quotaBlocked && styles.quotaBarBlocked]}>
-                    <Text style={[styles.quotaText, quotaBlocked && styles.quotaTextBlocked]}>
-                      {quotaBlocked
-                        ? '已达单向消息上限（3/3）· 等待对方回复或互关后可继续发信'
-                        : `单向关注 · 对方回复或互关前还可发 ${freeLeft} 条消息`}
-                    </Text>
-                  </View>
-                ) : null}
-
                 <View style={[styles.composerBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+                  <View style={styles.composerInner}>
+                  {sendErr ? <Text style={styles.sendErr}>{sendErr}</Text> : null}
+
+                  {freeLeft != null ? (
+                    <View
+                      testID="uc-dm-quota-bar"
+                      style={[styles.quotaBar, quotaBlocked && styles.quotaBarBlocked]}>
+                      <Text style={[styles.quotaText, quotaBlocked && styles.quotaTextBlocked]}>
+                        {quotaBlocked
+                          ? '已达单向消息上限（3/3）· 等待对方回复或互关后可继续发信'
+                          : `单向关注 · 对方回复或互关前还可发 ${freeLeft} 条消息`}
+                      </Text>
+                    </View>
+                  ) : null}
+
                   {popOpen && !quotaBlocked ? (
                     <EmojiStickerPopover
                       refreshKey={stickerRefreshKey}
@@ -1133,6 +1410,7 @@ export default function MessagesScreen() {
                       accessibilityLabel="发送">
                       <ArrowUp size={17} strokeWidth={2.4} color={colors.primaryForeground} />
                     </Pressable>
+                  </View>
                   </View>
                 </View>
               </>
@@ -1231,78 +1509,441 @@ export default function MessagesScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <NotificationSettingsModal visible={notifPrefOpen} onClose={() => setNotifPrefOpen(false)} />
     </View>
+  );
+}
+
+function ChatImage({ uri, onPress }: { uri: string; onPress: () => void }) {
+  return (
+    <Pressable testID="uc-dm-img-msg" onPress={onPress} style={styles.chatImgWrap}>
+      {Platform.OS === 'web' ? (
+        createElement('img', {
+          src: uri,
+          alt: '',
+          decoding: 'async',
+          style: {
+            display: 'block',
+            width: 'auto',
+            height: 'auto',
+            maxWidth: '100%',
+            maxHeight: 320,
+            objectFit: 'cover',
+          },
+        })
+      ) : (
+        <Image source={{ uri }} style={styles.chatImg} resizeMode="cover" fadeDuration={0} />
+      )}
+    </Pressable>
   );
 }
 
 function NotifList({
   items,
+  allItems,
+  filter,
+  counts,
   unread,
   loading,
+  followMap,
+  viewportWidth = 0,
+  onFilterChange,
+  onToggleFollow,
   onReadAll,
+  onMarkRead,
   onOpen,
+  onOpenUser,
+  onOpenSettings,
   showHeader = false,
+  showMobileFilters = false,
 }: {
   items: NotificationItem[];
+  allItems?: NotificationItem[];
+  filter: NotifFilter;
+  counts: Record<NotifFilter, number>;
   unread: number;
   loading: boolean;
+  followMap: Record<number, boolean>;
+  viewportWidth?: number;
+  onFilterChange: (next: NotifFilter) => void;
+  onToggleFollow: (actorId: number) => void;
   onReadAll: () => void;
-  onOpen: (n: NotificationItem) => void;
+  onMarkRead: (ids: number[]) => void;
+  onOpen: (g: NotifGroupItem) => void;
+  onOpenUser?: (handle: string) => void;
+  onOpenSettings?: () => void;
   showHeader?: boolean;
+  showMobileFilters?: boolean;
 }) {
+  const activeMeta = NOTIF_FILTERS.find((f) => f.key === filter) ?? NOTIF_FILTERS[0];
+  const groups = (['今天', '本周', '更早'] as const)
+    .map((label) => ({
+      label,
+      rows: groupNotifs(items.filter((n) => notifBucket(n.createdAt) === label)),
+    }))
+    .filter((g) => g.rows.length > 0);
+
+  const showRail = showHeader && viewportWidth >= 1280;
+  const railWidth = viewportWidth >= 1600 ? 332 : 296;
+  const sourceItems = allItems ?? items;
+
+  // 右栏「最近互动」：优先展示待回关的关注者，其次按时间补充最近互动者，最多 4 人
+  const recentActors = useMemo(() => {
+    const map = new Map<number, { actor: UserBrief; isFollow: boolean; reason: string }>();
+    const reasonMap: Record<string, string> = {
+      follow: '关注了你',
+      like: '赞了你的内容',
+      reply: '回复 / 评论了你',
+      repost: '转发了你的帖子',
+      mention: '提到了你',
+      poll: '参与了投票',
+      collection: '收藏了你的合集',
+    };
+    for (const n of sourceItems) {
+      if (!n.actor?.id || !n.actor.handle) continue;
+      const isFollow = n.type === 'follow';
+      const existing = map.get(n.actor.id);
+      if (existing) {
+        if (isFollow && !existing.isFollow) {
+          existing.isFollow = true;
+          existing.reason = '关注了你';
+        }
+        continue;
+      }
+      map.set(n.actor.id, {
+        actor: n.actor,
+        isFollow,
+        reason: reasonMap[n.type] ?? '与你互动',
+      });
+    }
+    return Array.from(map.values())
+      .sort((a, b) => {
+        const aUnfollowed = a.isFollow && !followMap[a.actor.id] ? 1 : 0;
+        const bUnfollowed = b.isFollow && !followMap[b.actor.id] ? 1 : 0;
+        if (aUnfollowed !== bUnfollowed) return bUnfollowed - aUnfollowed;
+        return Number(b.isFollow) - Number(a.isFollow);
+      })
+      .slice(0, 4);
+  }, [sourceItems, followMap]);
+
+  const filterCount = filter === 'all' ? unread : filter === 'unread' ? unread : counts[filter];
+  const headerSubtitle =
+    filterCount > 0 ? (filter === 'unread' ? `${filterCount} 条` : `${filterCount} 条未读`) : '';
+  const statTiles: { key: NotifFilter; label: string; value: number }[] = [
+    { key: 'unread', label: '未读', value: unread },
+    { key: 'reply', label: '回复与评论', value: counts.reply },
+    { key: 'like', label: '点赞', value: counts.like },
+    { key: 'follow', label: '关注', value: counts.follow },
+  ];
+
   return (
     <View style={{ flex: 1 }}>
       {showHeader ? (
-        <View style={styles.chatHead}>
-          <Text style={styles.peerName}>互动通知</Text>
-          <Pressable
-            onPress={onReadAll}
-            disabled={unread === 0}
-            style={[styles.ghostPill, unread === 0 && { opacity: 0.4 }]}>
-            <Text style={styles.ghostPillText}>全部已读</Text>
-          </Pressable>
+        <View style={styles.notifHeadOuter}>
+          <View style={styles.notifHeadInner}>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+              <Text style={styles.peerName}>{filter === 'all' ? '互动通知' : activeMeta.label}</Text>
+              {headerSubtitle ? <Text style={styles.peerHandle}>{headerSubtitle}</Text> : null}
+            </View>
+            <Pressable
+              testID="uc-notif-read-all"
+              onPress={onReadAll}
+              disabled={unread === 0}
+              style={[styles.ghostPill, unread === 0 && { opacity: 0.4 }]}>
+              <Text style={styles.ghostPillText}>全部已读</Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
-      <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-        {loading && !items.length ? (
-          <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 28 }} />
-        ) : items.length === 0 ? (
-          <Text style={styles.msgEmptyTip}>暂时没有互动通知</Text>
-        ) : (
-          items.map((item) => {
-            const Icon = NOTIF_ICONS[item.type] ?? Bell;
-            return (
-              <Pressable
-                key={item.id}
-                onPress={() => onOpen(item)}
-                style={[styles.notifRow, !item.read && styles.notifUnread]}>
-                <View style={styles.notifAvatarWrap}>
-                  {item.actor ? (
-                    <Avatar name={item.actor.name} hue={item.actor.hue} avatar={item.actor.avatar} size={40} />
-                  ) : (
-                    <View style={styles.notifIconCircle}>
-                      <Icon size={16} color={colors.strong} strokeWidth={1.9} />
-                    </View>
-                  )}
-                  {item.actor ? (
-                    <View style={styles.notifTypeBadge}>
-                      <Icon size={10} color={colors.primaryForeground} strokeWidth={2.2} />
-                    </View>
-                  ) : null}
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={styles.notifBody}>
-                    {item.actor ? <Text style={styles.notifActor}>{item.actor.name} </Text> : null}
-                    {item.body}
+
+      {showMobileFilters ? (
+        <View style={styles.notifMobileBar}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.notifMobileChips}>
+            {NOTIF_FILTERS.map(({ key, label }) => {
+              const active = filter === key;
+              const badgeCount = key === 'all' ? 0 : counts[key];
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => onFilterChange(key)}
+                  style={[styles.filterChip, active && styles.filterChipOn]}>
+                  <Text style={[styles.filterChipText, active && styles.filterChipTextOn]}>
+                    {badgeCount > 0 ? `${label} ${badgeCount}` : label}
                   </Text>
-                  <Text style={styles.convTime}>{relativeTime(item.createdAt)}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          {unread > 0 ? (
+            <Pressable onPress={onReadAll} hitSlop={6} style={{ paddingLeft: 8 }}>
+              <Text style={styles.notifMobileReadAll}>全部已读</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={styles.notifBodySplit}>
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.notifStreamScroll}>
+          <View style={[styles.notifCol, showMobileFilters && styles.notifColMobile]}>
+            {loading && !items.length ? (
+              <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 32 }} />
+            ) : items.length === 0 ? (
+              <View style={styles.emptyList}>
+                <Text style={styles.msgEmptyTip}>
+                  {filter === 'all' ? '暂时没有互动通知' : `「${activeMeta.label}」暂无通知`}
+                </Text>
+                {filter !== 'all' ? (
+                  <Pressable onPress={() => onFilterChange('all')} style={styles.ghostPill}>
+                    <Text style={styles.ghostPillText}>查看全部</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : (
+              groups.map((g, gIdx) => (
+                <View key={g.label} style={styles.notifGroup}>
+                  <Text style={[styles.notifGroupLabel, showMobileFilters && styles.notifGroupLabelMobile]}>
+                    {g.label}
+                  </Text>
+                  <View>
+                    {g.rows.map((row, rIdx) => {
+                      const isVeryLast = gIdx === groups.length - 1 && rIdx === g.rows.length - 1;
+                      const item = row.primary;
+                      const Icon = NOTIF_ICONS[item.type] ?? Bell;
+                      const isFollow = item.type === 'follow' && item.actor?.id != null;
+                      const isFollowing = isFollow ? Boolean(followMap[item.actor!.id]) : false;
+                      const thumb = !isFollow ? mediaUri(row.thumbUrl) : null;
+                      const hasQuote = Boolean(row.quote) && !isFollow;
+                      const avatarSize = showMobileFilters ? 40 : 42;
+                      const actorLabel =
+                        row.actors.length >= 2
+                          ? `${row.actors[0].name}、${row.actors[1].name}`
+                          : row.actors[0]?.name ?? '';
+                      const aggSuffix =
+                        row.actors.length >= 3 ? ` 等 ${row.actors.length} 人 ` : actorLabel ? ' ' : '';
+                      return (
+                        <Pressable
+                          key={row.key}
+                          testID="uc-notif-row"
+                          onPress={() => onOpen(row)}
+                          style={[
+                            styles.notifRow,
+                            showMobileFilters && styles.notifRowMobile,
+                            hasQuote && styles.notifRowTop,
+                          ]}>
+                          <View style={[styles.notifAvatarWrap, { width: avatarSize, height: avatarSize }]}>
+                            {row.isAgg && row.actors.length >= 2 ? (
+                              <View style={[styles.notifAvatarStack, { width: avatarSize, height: avatarSize }]}>
+                                <View style={styles.notifStackBack}>
+                                  <Avatar
+                                    name={row.actors[1].name}
+                                    hue={row.actors[1].hue}
+                                    avatar={row.actors[1].avatar}
+                                    size={26}
+                                  />
+                                </View>
+                                <View style={styles.notifStackFront}>
+                                  <Avatar
+                                    name={row.actors[0].name}
+                                    hue={row.actors[0].hue}
+                                    avatar={row.actors[0].avatar}
+                                    size={26}
+                                  />
+                                </View>
+                              </View>
+                            ) : item.actor ? (
+                              <Avatar
+                                name={item.actor.name}
+                                hue={item.actor.hue}
+                                avatar={item.actor.avatar}
+                                size={avatarSize}
+                              />
+                            ) : (
+                              <View style={[styles.notifIconCircle, { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 }]}>
+                                <Icon size={16} color={colors.foreground} strokeWidth={1.85} />
+                              </View>
+                            )}
+                            {item.actor ? (
+                              <View style={styles.notifTypeBadge}>
+                                <Icon size={9.5} color={colors.foreground} strokeWidth={2.2} />
+                              </View>
+                            ) : null}
+                          </View>
+                          <View style={styles.notifTextCol}>
+                            <Text style={[styles.notifTitleLine, row.read && styles.notifTitleRead]}>
+                              {actorLabel ? (
+                                <Text style={[styles.notifActor, row.read && styles.notifActorRead]}>
+                                  {actorLabel}
+                                </Text>
+                              ) : null}
+                              {aggSuffix ? (
+                                <Text style={[styles.notifVerb, row.read && styles.notifTextRead]}>{aggSuffix}</Text>
+                              ) : null}
+                              <Text style={[styles.notifVerb, row.read && styles.notifTextRead]}>{row.verb}</Text>
+                              <Text style={styles.notifMetaTime}> · {relativeTime(item.createdAt)}</Text>
+                            </Text>
+                            {hasQuote ? (
+                              <Text
+                                numberOfLines={2}
+                                style={[styles.notifQuote, row.read && styles.notifTextRead]}>
+                                {row.quote}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <View style={styles.notifRightWrap}>
+                            {thumb ? (
+                              <View
+                                testID="uc-notif-thumb-wrap"
+                                style={[
+                                  styles.notifThumbWrap,
+                                  showMobileFilters && styles.notifThumbMobile,
+                                  row.read && { opacity: 0.72 },
+                                ]}>
+                                <Image
+                                  source={{ uri: thumb }}
+                                  style={styles.notifThumbImg}
+                                  resizeMode="cover"
+                                />
+                              </View>
+                            ) : null}
+                            {isFollow ? (
+                              <Pressable
+                                testID="uc-notif-follow-btn"
+                                hitSlop={6}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  onToggleFollow(item.actor!.id);
+                                }}
+                                style={[styles.notifFollowBtn, isFollowing && styles.notifFollowBtnOn]}>
+                                <Text style={[styles.notifFollowText, isFollowing && styles.notifFollowTextOn]}>
+                                  {isFollowing ? '已关注' : '回关'}
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                            {!row.read ? (
+                              <View style={styles.notifActionSlot}>
+                                <View testID="uc-notif-unread-dot" style={styles.notifUnreadDot} />
+                                <Pressable
+                                  testID="uc-notif-mark-read"
+                                  accessibilityLabel="标为已读"
+                                  hitSlop={6}
+                                  onPress={(e) => {
+                                    e.stopPropagation?.();
+                                    onMarkRead(row.unreadIds);
+                                  }}
+                                  style={styles.notifMarkReadBtn}>
+                                  <Check size={14} color={colors.foreground} strokeWidth={2.2} />
+                                </Pressable>
+                              </View>
+                            ) : (
+                              <View style={styles.notifActionSlot} />
+                            )}
+                          </View>
+                          {!isVeryLast ? (
+                            <View
+                              style={[
+                                styles.notifRowDivider,
+                                showMobileFilters && styles.notifRowDividerMobile,
+                              ]}
+                            />
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
-                {!item.read ? <View style={styles.unreadDot} /> : null}
-              </Pressable>
-            );
-          })
-        )}
-      </ScrollView>
+              ))
+            )}
+          </View>
+        </ScrollView>
+
+        {showRail ? (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            style={[styles.notifRail, { width: railWidth, flexBasis: railWidth }]}
+            contentContainerStyle={styles.notifRailContent}>
+            <View style={styles.notifRailCard}>
+              <Text style={styles.notifRailTitle}>未读概览</Text>
+              <View style={styles.notifStatGrid}>
+                {statTiles.map((t, idx) => {
+                  const active = filter === t.key;
+                  return (
+                    <Pressable
+                      key={t.key}
+                      testID={`uc-notif-stat-${t.key}`}
+                      onPress={() => onFilterChange(t.key)}
+                      style={[
+                        styles.notifStatCell,
+                        idx % 2 === 0 && styles.notifStatCellColL,
+                        idx < 2 && styles.notifStatCellRowT,
+                        active && styles.notifStatCellActive,
+                      ]}>
+                      <Text style={[styles.notifStatNum, t.value === 0 && styles.notifStatNumZero]}>
+                        {t.value}
+                      </Text>
+                      <Text style={styles.notifStatLabel}>{t.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {recentActors.length > 0 ? (
+              <View style={styles.notifRailCard}>
+                <Text style={styles.notifRailTitle}>最近互动</Text>
+                <View style={{ gap: 2 }}>
+                  {recentActors.map(({ actor, isFollow, reason }) => {
+                    const isFollowing = isFollow ? Boolean(followMap[actor.id]) : false;
+                    return (
+                      <Pressable
+                        key={actor.id}
+                        testID="uc-notif-actor-row"
+                        onPress={() => onOpenUser?.(actor.handle)}
+                        style={styles.notifActorRow}>
+                        <Avatar name={actor.name} hue={actor.hue} avatar={actor.avatar} size={32} />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text numberOfLines={1} style={styles.notifActorName}>
+                            {actor.name}
+                          </Text>
+                          <Text numberOfLines={1} style={styles.notifActorReason}>
+                            {reason}
+                          </Text>
+                        </View>
+                        {isFollow ? (
+                          <Pressable
+                            testID="uc-notif-follow-btn"
+                            hitSlop={6}
+                            onPress={(e) => {
+                              e.stopPropagation?.();
+                              onToggleFollow(actor.id);
+                            }}
+                            style={[styles.notifFollowBtnSm, isFollowing && styles.notifFollowBtnOn]}>
+                            <Text style={[styles.notifFollowTextSm, isFollowing && styles.notifFollowTextOn]}>
+                              {isFollowing ? '已关注' : '回关'}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            <Pressable
+              testID="uc-notif-pref-link"
+              onPress={() => onOpenSettings?.()}
+              style={styles.notifPrefLink}>
+              <SlidersHorizontal size={15} color={colors.mutedForeground} strokeWidth={1.9} />
+              <Text style={styles.notifPrefLinkText}>管理通知偏好</Text>
+              <ChevronRight size={14} color={colors.mutedForeground} />
+            </Pressable>
+          </ScrollView>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -1344,7 +1985,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 22,
     fontWeight: '600',
-    letterSpacing: 0.2,
     color: colors.mutedForeground,
   },
   modeTabTextActive: {
@@ -1394,24 +2034,65 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 38,
+    height: 36,
     paddingHorizontal: 12,
     borderRadius: 10,
     backgroundColor: colors.input,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   newDmBtn: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 10,
-    backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  dmSegmentTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 14,
+    padding: 3,
+    gap: 2,
+    borderRadius: 10,
+    backgroundColor: colors.input,
+  },
+  dmSegmentBtn: {
+    flex: 1,
+    height: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderRadius: 7.5,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  dmSegmentBtnOn: {
+    backgroundColor:
+      Platform.OS === 'web' ? ('var(--uc-dm-seg-active, #ffffff)' as any) : colors.card,
+    ...(Platform.OS === 'web'
+      ? ({ boxShadow: 'var(--uc-dm-seg-shadow, 0 1px 2px rgba(0,0,0,0.07))' } as any)
+      : null),
+  },
+  dmSegmentText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: colors.mutedForeground,
+  },
+  dmSegmentTextOn: {
+    fontWeight: '600',
+    color: colors.strong,
+  },
+  dmSegmentCount: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: colors.mutedForeground,
+    fontVariant: ['tabular-nums'],
+  },
+  dmSegmentCountOn: {
+    color: colors.foreground,
   },
   filterChips: {
     flexDirection: 'row',
@@ -1449,7 +2130,6 @@ const styles = StyleSheet.create({
     height: '100%',
     fontSize: 14,
     fontWeight: '400',
-    letterSpacing: 0.1,
     color: colors.strong,
     outlineStyle: 'none' as any,
   },
@@ -1531,7 +2211,7 @@ const styles = StyleSheet.create({
 
   emptyList: { paddingVertical: 40, alignItems: 'center', gap: 12 },
   notifSideHint: { paddingVertical: 32, alignItems: 'center', gap: 12 },
-  emptyHint: { fontSize: 13.5, lineHeight: 19, fontWeight: '400', color: colors.mutedForeground, textAlign: 'center' },
+  emptyHint: { fontSize: 13, lineHeight: 20, fontWeight: '400', color: colors.mutedForeground, textAlign: 'center' },
 
   chatPane: { flex: 1, minWidth: 0, backgroundColor: colors.background },
   chatHead: {
@@ -1554,25 +2234,24 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
   peerName: {
-    fontSize: 15.5,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 21,
     fontWeight: '600',
-    letterSpacing: -0.15,
     color: colors.strong,
     flexShrink: 1,
   },
-  peerHandle: { fontSize: 12.5, lineHeight: 16, fontWeight: '400', color: colors.mutedForeground },
+  peerHandle: { fontSize: 12, lineHeight: 16, fontWeight: '400', color: colors.mutedForeground },
 
   msgScroll: {
     flex: 1,
     ...(Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as any) : null),
   },
-  msgContent: { paddingHorizontal: 24, paddingVertical: 18, flexGrow: 1 },
-  msgEmptyTip: { fontSize: 13.5, fontWeight: '400', color: colors.mutedForeground, textAlign: 'center', paddingVertical: 40 },
+  msgContent: { paddingHorizontal: 28, paddingVertical: 18, flexGrow: 1 },
+  msgContentInner: { width: '100%', flexGrow: 1 },
+  msgEmptyTip: { fontSize: 13, fontWeight: '400', color: colors.mutedForeground, textAlign: 'center', paddingVertical: 40 },
   timeDivider: {
     fontSize: 12,
     fontWeight: '500',
-    letterSpacing: 0.2,
     color: colors.mutedForeground,
     textAlign: 'center',
     marginTop: 16,
@@ -1589,8 +2268,13 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   bubbleMine: { backgroundColor: colors.primary },
-  bubblePeer: { backgroundColor: colors.elevated },
-  bubbleText: { fontSize: 14.5, lineHeight: 21.5, fontWeight: '400', letterSpacing: 0.1 },
+  bubblePeer: {
+    backgroundColor: colors.elevated,
+    borderWidth: 1,
+    borderColor:
+      Platform.OS === 'web' ? ('var(--uc-bubble-peer-border, rgba(0,0,0,0.055))' as any) : colors.border,
+  },
+  bubbleText: { fontSize: 14, lineHeight: 22, fontWeight: '400' },
   bubbleTextMine: { color: colors.primaryForeground },
   bubbleTextPeer: { color: colors.strong },
 
@@ -1611,21 +2295,18 @@ const styles = StyleSheet.create({
   saveStickerBtnOn: { opacity: 0.65 },
   saveStickerText: { fontSize: 11, fontWeight: '600', color: colors.strong },
   chatImgWrap: {
-    width: 224,
-    height: 224,
-    borderRadius: 16,
+    maxWidth: Platform.OS === 'web' ? 320 : '72%',
+    maxHeight: 320,
+    borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : { width: 260, aspectRatio: 1.25 }),
   },
   chatImg: { width: '100%', height: '100%' },
   chatTrackWrap: { width: 340, maxWidth: '100%', marginTop: -10 },
   chatPostWrap: { maxWidth: '78%', gap: 6, alignItems: 'flex-start' },
   quotaBar: {
-    marginHorizontal: 18,
-    marginTop: 6,
+    marginBottom: 8,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 10,
@@ -1637,20 +2318,24 @@ const styles = StyleSheet.create({
   quotaText: { fontSize: 12, color: colors.mutedForeground, textAlign: 'center' },
   quotaTextBlocked: { color: colors.strong, fontWeight: '500' },
 
-  sendErr: { fontSize: 12.5, color: colors.destructive, paddingHorizontal: 20, paddingBottom: 6 },
-  modalErr: { fontSize: 12.5, color: colors.destructive, paddingHorizontal: 14, paddingTop: 10 },
-  composerBar: { paddingHorizontal: 18, paddingTop: 10, position: 'relative' },
+  sendErr: { fontSize: 12, color: colors.destructive, paddingHorizontal: 4, paddingBottom: 6 },
+  modalErr: { fontSize: 12, color: colors.destructive, paddingHorizontal: 14, paddingTop: 10 },
+  composerBar: { paddingHorizontal: 28, paddingTop: 10 },
+  composerInner: { width: '100%', position: 'relative' },
   composerPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 44,
+    minHeight: 46,
     paddingLeft: 8,
-    paddingRight: 6,
-    borderRadius: 22,
-    backgroundColor: colors.input,
+    paddingRight: 7,
+    borderRadius: 23,
+    backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
+    ...(Platform.OS === 'web'
+      ? ({ boxShadow: 'var(--uc-composer-shadow, 0 2px 12px rgba(0,0,0,0.05))' } as any)
+      : null),
   },
   composerIconBtn: {
     width: 32,
@@ -1666,7 +2351,7 @@ const styles = StyleSheet.create({
   composerInput: {
     flex: 1,
     minWidth: 0,
-    fontSize: 14.5,
+    fontSize: 14,
     lineHeight: 20,
     paddingTop: 11,
     paddingBottom: 11,
@@ -1743,34 +2428,124 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  primaryBtnText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
+  primaryBtnText: { fontSize: 13, fontWeight: '700', color: colors.primaryForeground },
   ghostPill: {
     height: 32,
     paddingHorizontal: 14,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  ghostPillText: { fontSize: 12.5, fontWeight: '600', color: colors.strong },
+  ghostPillText: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.strong },
 
-  notifRow: {
+  notifNavList: { paddingVertical: 6, gap: 2 },
+  notifNavItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    marginHorizontal: 10,
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 12,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  notifUnread: {
-    backgroundColor:
-      Platform.OS === 'web' ? ('var(--uc-dm-hover-bg, rgba(255,255,255,0.04))' as any) : colors.elevated,
+  notifNavLabel: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500', color: colors.foreground },
+  notifNavLabelActive: { fontWeight: '700', color: colors.strong },
+  notifPane: { flex: 1, minWidth: 0, backgroundColor: colors.card },
+  notifHeadOuter: {
+    height: 68,
+    backgroundColor: colors.card,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: 28,
+    justifyContent: 'center',
   },
-  notifAvatarWrap: { position: 'relative', width: 40, height: 40, flexShrink: 0 },
+  notifHeadInner: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  notifBodySplit: { flex: 1, flexDirection: 'row', minWidth: 0 },
+  notifStreamScroll: { flex: 1, minWidth: 0, backgroundColor: colors.card },
+  notifMobileBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingBottom: 6,
+  },
+  notifMobileChips: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  notifMobileReadAll: { fontSize: 12, fontWeight: '600', color: colors.strong },
+  notifCol: {
+    width: '100%',
+    paddingTop: 6,
+    paddingBottom: 40,
+  },
+  notifColMobile: {
+    paddingTop: 4,
+    paddingBottom: 28,
+  },
+  notifGroup: { marginTop: 10 },
+  notifGroupLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.mutedForeground,
+    paddingHorizontal: 28,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  notifGroupLabelMobile: { paddingHorizontal: 14 },
+  notifRow: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 28,
+    paddingVertical: 15,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  notifRowMobile: {
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  notifRowDivider: {
+    position: 'absolute',
+    left: 84,
+    right: 28,
+    bottom: 0,
+    height: 1,
+    backgroundColor:
+      Platform.OS === 'web' ? ('var(--uc-row-divider, rgba(0,0,0,0.06))' as any) : colors.border,
+  },
+  notifRowDividerMobile: {
+    left: 64,
+    right: 14,
+  },
+  notifRowTop: { alignItems: 'flex-start' },
+  notifTextCol: { flex: 1, minWidth: 0, maxWidth: 740, gap: 4 },
+  notifRightWrap: {
+    marginLeft: 'auto',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    flexShrink: 0,
+  },
+  notifAvatarWrap: { position: 'relative', width: 42, height: 42, flexShrink: 0 },
+  notifAvatarStack: { position: 'relative', width: 42, height: 42 },
+  notifStackBack: { position: 'absolute', left: 0, top: 0 },
+  notifStackFront: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    borderColor: colors.card,
+  },
   notifTypeBadge: {
     position: 'absolute',
     right: -2,
@@ -1778,26 +2553,178 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.elevated,
     borderWidth: 2,
-    borderColor: colors.background,
+    borderColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
   notifIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: colors.elevated,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  notifBody: { fontSize: 14, lineHeight: 20, color: colors.strong },
+  notifTitleLine: { fontSize: 14, lineHeight: 20, color: colors.strong },
+  notifTitleRead: { color: colors.mutedForeground },
   notifActor: { fontWeight: '700', color: colors.strong },
+  notifActorRead: { fontWeight: '600', color: colors.foreground },
+  notifVerb: { color: colors.foreground },
+  notifTextRead: { color: colors.mutedForeground },
+  notifMetaTime: { fontSize: 12, color: colors.mutedForeground },
+  notifQuote: { fontSize: 13, lineHeight: 20, color: colors.foreground },
+  notifThumbWrap: {
+    width: 46,
+    height: 46,
+    borderRadius: 9,
+    overflow: 'hidden',
+    backgroundColor: colors.elevated,
+    flexShrink: 0,
+  },
+  notifThumbImg: { width: '100%', height: '100%' },
+  notifThumbMobile: { width: 40, height: 40, borderRadius: 8 },
+  notifActionSlot: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    position: 'relative',
+  },
+  notifUnreadDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: colors.destructive,
+  },
+  notifMarkReadBtn: {
+    position: 'absolute',
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  notifFollowBtn: {
+    height: 30,
+    minWidth: 62,
+    paddingHorizontal: 14,
+    borderRadius: radius.full,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  notifFollowBtnSm: {
+    height: 26,
+    paddingHorizontal: 11,
+    borderRadius: radius.full,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  notifFollowBtnOn: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+  },
+  notifFollowText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.primaryForeground },
+  notifFollowTextSm: { fontSize: 12, fontWeight: '700', color: colors.primaryForeground },
+  notifFollowTextOn: { color: colors.foreground, fontWeight: '600' },
+
+  notifRail: {
+    flexGrow: 0,
+    flexShrink: 0,
+    backgroundColor: colors.background,
+    borderLeftWidth: 1,
+    borderLeftColor: colors.border,
+  },
+  notifRailContent: { padding: 18, gap: 14 },
+  notifRailCard: {
+    backgroundColor: colors.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor:
+      Platform.OS === 'web' ? ('var(--uc-row-divider, rgba(0,0,0,0.06))' as any) : colors.border,
+    padding: 16,
+    gap: 10,
+  },
+  notifRailTitle: { fontSize: 13, fontWeight: '700', color: colors.strong },
+  notifStatGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -6,
+    marginBottom: -4,
+  },
+  notifStatCell: {
+    width: '50%',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    gap: 2,
+    borderRadius: 8,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  notifStatCellColL: {
+    borderRightWidth: 1,
+    borderRightColor:
+      Platform.OS === 'web' ? ('var(--uc-row-divider, rgba(0,0,0,0.06))' as any) : colors.border,
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  notifStatCellRowT: {
+    borderBottomWidth: 1,
+    borderBottomColor:
+      Platform.OS === 'web' ? ('var(--uc-row-divider, rgba(0,0,0,0.06))' as any) : colors.border,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  notifStatCellActive: {
+    backgroundColor:
+      Platform.OS === 'web' ? ('var(--uc-dm-active-bg, rgba(255,255,255,0.065))' as any) : colors.elevated,
+  },
+  notifStatNum: {
+    fontSize: 22,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: colors.strong,
+    fontVariant: ['tabular-nums'],
+  },
+  notifStatNumZero: { color: colors.mutedForeground },
+  notifStatLabel: { fontSize: 12, color: colors.mutedForeground },
+  notifActorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    marginHorizontal: -6,
+    borderRadius: 10,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  notifActorName: { fontSize: 13, fontWeight: '600', color: colors.strong },
+  notifActorReason: { fontSize: 12, lineHeight: 16, color: colors.mutedForeground },
+  notifPrefLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 12,
+    height: 38,
+    borderRadius: 10,
+    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
+  },
+  notifPrefLinkText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.mutedForeground },
 
   guest: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 24 },
   guestTitle: { fontSize: 18, fontWeight: '700', color: colors.strong },
-  guestHint: { fontSize: 13.5, color: colors.mutedForeground, textAlign: 'center' },
+  guestHint: { fontSize: 13, lineHeight: 20, color: colors.mutedForeground, textAlign: 'center' },
 
   modalBackdrop: {
     flex: 1,

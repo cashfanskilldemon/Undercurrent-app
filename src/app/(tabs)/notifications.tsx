@@ -1,5 +1,15 @@
 import { useRouter } from 'expo-router';
-import { Bell, Heart, MessageCircle, Sparkles, UserPlus } from 'lucide-react-native';
+import {
+  AtSign,
+  BarChart2,
+  Bell,
+  Bookmark,
+  Heart,
+  MessageCircle,
+  Repeat2,
+  Sparkles,
+  UserPlus,
+} from 'lucide-react-native';
 import { useCallback, useEffect } from 'react';
 import {
   FlatList,
@@ -22,12 +32,16 @@ import { useResource } from '@/lib/use-paged';
 import { useSession } from '@/lib/session';
 import { setUnreadCount } from '@/lib/unread';
 
-const ICONS = {
+const ICONS: Record<string, typeof Bell> = {
   like: Heart,
   reply: MessageCircle,
   follow: UserPlus,
   system: Sparkles,
-} as const;
+  repost: Repeat2,
+  mention: AtSign,
+  poll: BarChart2,
+  collection: Bookmark,
+};
 
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();

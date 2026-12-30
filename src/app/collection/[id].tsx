@@ -845,7 +845,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.card,
   },
-  visText: { fontSize: 11.5, fontWeight: '600', color: colors.mutedForeground },
+  visText: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
 
   /* 原创 Editorial Split Hero */
   hero: {
@@ -897,8 +897,8 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.elevated,
   },
-  kindTagText: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.3, color: colors.strong },
-  dateMeta: { fontSize: 12.5, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  kindTagText: { fontSize: 12, fontWeight: '700', color: colors.strong },
+  dateMeta: { fontSize: 12, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
 
   title: {
     fontSize: 36,
@@ -908,7 +908,7 @@ const styles = StyleSheet.create({
     color: colors.strong,
   },
   titleCompact: { fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
-  desc: { fontSize: 14.5, lineHeight: 22, color: colors.foreground, maxWidth: 620 },
+  desc: { fontSize: 14, lineHeight: 22, color: colors.foreground, maxWidth: 620 },
 
   byline: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginTop: 2 },
   ownerLink: {
@@ -917,7 +917,7 @@ const styles = StyleSheet.create({
     gap: 7,
     ...(web ? ({ cursor: 'pointer' } as any) : null),
   },
-  ownerName: { fontSize: 13.5, fontWeight: '700', color: colors.strong },
+  ownerName: { fontSize: 13, fontWeight: '700', color: colors.strong },
   bylineDot: { fontSize: 13, color: colors.mutedForeground },
   bylineStat: { fontSize: 13, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
 
@@ -953,7 +953,7 @@ const styles = StyleSheet.create({
     ...(web ? ({ cursor: 'pointer' } as any) : null),
   },
   disabledBtn: { opacity: 0.45 },
-  playPrimaryText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryForeground },
+  playPrimaryText: { fontSize: 13, fontWeight: '700', color: colors.primaryForeground },
   ghostPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -994,7 +994,7 @@ const styles = StyleSheet.create({
   },
   listTitleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   sectionHeading: { fontSize: 17, fontWeight: '700', color: colors.strong },
-  sectionCount: { fontSize: 12.5, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  sectionCount: { fontSize: 12, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
   filterBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1010,7 +1010,7 @@ const styles = StyleSheet.create({
   filterInput: {
     flex: 1,
     minWidth: 0,
-    fontSize: 12.5,
+    fontSize: 12,
     color: colors.strong,
     outlineStyle: 'none' as any,
   },
@@ -1024,7 +1024,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.borderStrong,
   },
-  headText: { fontSize: 11.5, fontWeight: '600', letterSpacing: 0.3, color: colors.mutedForeground },
+  headText: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
   emptyBox: { paddingVertical: 48, alignItems: 'center', gap: 14 },
   empty: { fontSize: 14, color: colors.mutedForeground, textAlign: 'center' },
 
@@ -1054,7 +1054,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...(web ? ({ cursor: 'pointer' } as any) : null),
   },
-  idx: { fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  idx: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
   thumbWrap: {
     width: 42,
     height: 42,
@@ -1067,12 +1067,12 @@ const styles = StyleSheet.create({
   },
   thumb: { width: '100%', height: '100%' },
   trackMain: { flex: 1, minWidth: 140, gap: 2 },
-  trackTitle: { fontSize: 14.5, lineHeight: 20, fontWeight: '600', color: colors.strong },
-  trackSub: { fontSize: 12.5, lineHeight: 16, color: colors.mutedForeground },
+  trackTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.strong },
+  trackSub: { fontSize: 12, lineHeight: 16, color: colors.mutedForeground },
   specCol: { width: 116, textAlign: 'right' },
   specColText: {
     width: 116,
-    fontSize: 12.5,
+    fontSize: 12,
     color: colors.mutedForeground,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
@@ -1080,7 +1080,7 @@ const styles = StyleSheet.create({
   playsCol: { width: 52, textAlign: 'right' },
   playsColText: {
     width: 52,
-    fontSize: 12.5,
+    fontSize: 12,
     color: colors.mutedForeground,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
@@ -1088,7 +1088,7 @@ const styles = StyleSheet.create({
   durCol: { width: 44, textAlign: 'right' },
   durColText: {
     width: 44,
-    fontSize: 12.5,
+    fontSize: 12,
     color: colors.mutedForeground,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
@@ -1122,8 +1122,8 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   railHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  railTitle: { fontSize: 13.5, fontWeight: '700', color: colors.strong },
-  railEmpty: { fontSize: 12.5, lineHeight: 18, color: colors.mutedForeground },
+  railTitle: { fontSize: 13, fontWeight: '700', color: colors.strong },
+  railEmpty: { fontSize: 12, lineHeight: 18, color: colors.mutedForeground },
   creatorHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1142,8 +1142,8 @@ const styles = StyleSheet.create({
   },
   statBox: { flex: 1, alignItems: 'center', gap: 2 },
   statDivider: { width: StyleSheet.hairlineWidth, height: 24, backgroundColor: colors.border },
-  statNum: { fontSize: 14.5, fontWeight: '700', color: colors.strong, fontVariant: ['tabular-nums'] },
-  statLbl: { fontSize: 11.5, color: colors.mutedForeground },
+  statNum: { fontSize: 14, fontWeight: '700', color: colors.strong, fontVariant: ['tabular-nums'] },
+  statLbl: { fontSize: 12, color: colors.mutedForeground },
   creatorBtns: { flexDirection: 'row', gap: 8 },
   followBtn: {
     flex: 1,
@@ -1187,6 +1187,6 @@ const styles = StyleSheet.create({
     gap: 10,
     ...(web ? ({ cursor: 'pointer' } as any) : null),
   },
-  moreTitle: { fontSize: 13.5, fontWeight: '600', color: colors.strong },
+  moreTitle: { fontSize: 13, fontWeight: '600', color: colors.strong },
   moreMeta: { fontSize: 12, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
 });

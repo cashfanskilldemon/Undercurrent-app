@@ -954,7 +954,7 @@ function DragShelf({
         }}>
         <div
           ref={trackRef}
-          style={{ display: 'flex', flexDirection: 'row', gap, willChange: 'transform' }}>
+          style={{ display: 'flex', flexDirection: 'row', gap }}>
           {children}
         </div>
       </div>
@@ -998,7 +998,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,
-    height: 52,
+    height: 53,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
@@ -1009,7 +1009,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer', userSelect: 'none' } as any) : null),
   },
-  tabText: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: 0.2, color: colors.mutedForeground },
+  tabText: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.mutedForeground },
   tabTextActive: { color: colors.strong },
   tabIndicator: { position: 'absolute', left: 0, right: 0, bottom: -1, height: 2, backgroundColor: colors.primary },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -1062,7 +1062,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer', userSelect: 'none' } as any) : null),
   },
   popChipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  popChipText: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: colors.foreground },
+  popChipText: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.foreground },
   popChipTextOn: { color: colors.primaryForeground, fontWeight: '700' },
   popDivider: { height: 1, backgroundColor: colors.border },
   popFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2 },
@@ -1089,8 +1089,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
-  activeChipText: { fontSize: 12.5, fontWeight: '600', color: colors.strong },
-  clearAllText: { fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground, paddingHorizontal: 4 },
+  activeChipText: { fontSize: 12, fontWeight: '600', color: colors.strong },
+  clearAllText: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, paddingHorizontal: 4 },
   uploadBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1134,7 +1134,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.background,
   },
-  artistName: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', color: colors.strong, marginTop: 2 },
+  artistName: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.strong, marginTop: 2 },
   artistSub: { fontSize: 12, lineHeight: 16, color: colors.mutedForeground },
   artistFollowBtn: {
     height: 26,
@@ -1150,7 +1150,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
-  artistFollowText: { fontSize: 11.5, fontWeight: '700', color: colors.primaryForeground },
+  artistFollowText: { fontSize: 12, fontWeight: '700', color: colors.primaryForeground },
   artistFollowTextOn: { color: colors.foreground },
 
   /* 本周热听方卡（圆角方 = 单曲） */
@@ -1174,7 +1174,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shelfTitle: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', color: colors.strong },
+  shelfTitle: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.strong },
   shelfSub: { fontSize: 12, lineHeight: 16, color: colors.mutedForeground },
 
   /* 紧凑无外框单曲行（1px 实线底边，高扫读密度） */
@@ -1188,7 +1188,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   rowActive: { backgroundColor: colors.card },
-  rowIdx: { width: 24, fontSize: 12.5, fontWeight: '600', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  rowIdx: { width: 24, fontSize: 12, fontWeight: '600', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
   rowCoverWrap: {
     width: 44,
     height: 44,
@@ -1209,12 +1209,12 @@ const styles = StyleSheet.create({
     opacity: 0,
   },
   rowMain: { flex: 1, minWidth: 0, gap: 2, ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null) },
-  rowTitle: { fontSize: 14.5, lineHeight: 20, fontWeight: '600', color: colors.strong },
-  rowArtist: { fontSize: 12.5, lineHeight: 16, color: colors.mutedForeground },
-  rowSpec: { width: 144, fontSize: 12.5, color: colors.mutedForeground, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  rowDur: { width: 46, fontSize: 12.5, color: colors.mutedForeground, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  rowTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.strong },
+  rowArtist: { fontSize: 12, lineHeight: 16, color: colors.mutedForeground },
+  rowSpec: { width: 144, fontSize: 12, color: colors.mutedForeground, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  rowDur: { width: 46, fontSize: 12, color: colors.mutedForeground, textAlign: 'right', fontVariant: ['tabular-nums'] },
   rowLike: { flexDirection: 'row', alignItems: 'center', gap: 5, width: 62, justifyContent: 'flex-end', ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null) },
-  rowLikeNum: { fontSize: 12.5, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  rowLikeNum: { fontSize: 12, color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
   rowAdd: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null) },
   loadMoreBtn: { height: 46, alignItems: 'center', justifyContent: 'center' },
   loadMoreText: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground },
@@ -1250,7 +1250,7 @@ const styles = StyleSheet.create({
   releaseAuthorName: { fontSize: 14, fontWeight: '700', color: colors.strong },
   releaseAction: { fontSize: 13, color: colors.mutedForeground },
   releaseTime: { fontSize: 12, color: colors.mutedForeground },
-  releaseBlurb: { fontSize: 14.5, lineHeight: 21, color: colors.strong },
+  releaseBlurb: { fontSize: 14, lineHeight: 22, color: colors.strong },
   releaseTrackBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1274,8 +1274,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   releaseInfo: { flex: 1, minWidth: 0, gap: 4 },
-  releaseTitle: { fontSize: 15.5, fontWeight: '700', color: colors.strong },
-  releaseMeta: { fontSize: 12.5, color: colors.mutedForeground },
+  releaseTitle: { fontSize: 15, fontWeight: '700', color: colors.strong },
+  releaseMeta: { fontSize: 12, color: colors.mutedForeground },
   releaseFoot: { flexDirection: 'row', alignItems: 'center', gap: 22, paddingTop: 2 },
   releaseFootBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null) },
   releaseFootText: { fontSize: 13, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
@@ -1298,8 +1298,8 @@ const styles = StyleSheet.create({
   libCardActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   libTitle: { fontSize: 15, fontWeight: '700', color: colors.strong, marginTop: 4 },
   libTitleActive: { color: colors.primaryForeground },
-  libCount: { fontSize: 12.5, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
+  libCount: { fontSize: 12, fontWeight: '500', color: colors.mutedForeground, fontVariant: ['tabular-nums'] },
   libCountActive: { color: colors.primaryForeground, opacity: 0.8 },
   colGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
-  emptyColHint: { fontSize: 13.5, color: colors.mutedForeground, paddingVertical: 12 },
+  emptyColHint: { fontSize: 13, color: colors.mutedForeground, paddingVertical: 12 },
 });

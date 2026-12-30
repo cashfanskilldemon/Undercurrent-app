@@ -24,6 +24,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { confirmDanger } from '@/components/moderation-modals';
+import {
+  NotificationSettingsFields,
+  readSound,
+  saveSound,
+  TIME_RE,
+  type NotifyPrefs,
+} from '@/components/notification-settings-modal';
 import { showActionToast } from '@/components/save-folder-modal';
 import {
   ChipGroup,
@@ -57,7 +64,6 @@ import type { PostItem, UserProfile } from '@/lib/types';
 import { setDmUnreadCount, setUnreadCount } from '@/lib/unread';
 import { useBreakpoint } from '@/lib/use-breakpoint';
 
-type NotifyPrefs = { like: boolean; reply: boolean; follow: boolean };
 type SessionRow = {
   id: number;
   browser: string;
@@ -99,26 +105,6 @@ const TARGET_LABEL: Record<string, string> = {
   reply: '回复',
   track_comment: '评论',
 };
-
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-function readSound(key: string): boolean {
-  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return true;
-  try {
-    return localStorage.getItem(key) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-function saveSound(key: string, on: boolean) {
-  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(key, on ? 'on' : 'off');
-  } catch {
-    // 隐私模式忽略
-  }
-}
 
 function notifyToast(msg: string) {
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -996,51 +982,21 @@ export default function SettingsScreen() {
 
       case 'notifications':
         return (
-          <>
-            <SectionCard title="互动提醒" desc="点赞 / 回复 / 关注实时生效，其余偏好同步云端">
-              <SwitchItem label="点赞" desc="帖子或作品被点赞时提醒" on={prefs.like} onToggle={() => toggleNotifyPref('like')} />
-              <SwitchItem label="回复与评论" desc="收到帖子回复或作品评论时提醒" on={prefs.reply} onToggle={() => toggleNotifyPref('reply')} />
-              <SwitchItem label="新增关注" desc="有新用户关注你时提醒" on={prefs.follow} onToggle={() => toggleNotifyPref('follow')} />
-              <Divider />
-              <SwitchItem label="转发与引用" desc="有人转发或引用你的帖子时提醒" on={srv.notifications.repost} onToggle={() => patchServer('notifications', { repost: !srv.notifications.repost })} />
-              <SwitchItem label="@提及我" desc="有人在内容中 @你的用户名时提醒" on={srv.notifications.mention} onToggle={() => patchServer('notifications', { mention: !srv.notifications.mention })} />
-              <SwitchItem label="私信" desc="收到新私信时显示红点角标" on={srv.notifications.dm} onToggle={() => patchServer('notifications', { dm: !srv.notifications.dm })} />
-              <SwitchItem label="投票更新" desc="参与的投票有新进展时提醒" on={srv.notifications.poll} onToggle={() => patchServer('notifications', { poll: !srv.notifications.poll })} />
-              <SwitchItem label="合集收藏" desc="专辑或歌单被收藏时提醒" on={srv.notifications.collection} onToggle={() => patchServer('notifications', { collection: !srv.notifications.collection })} />
-              <SwitchItem label="系统公告" desc="平台维护与功能更新通知" on={srv.notifications.system} onToggle={() => patchServer('notifications', { system: !srv.notifications.system })} />
-            </SectionCard>
-
-            <SectionCard title="声音与免打扰">
-              <SwitchItem label="动态提示音" desc="本地设备播放互动提醒音效" on={soundDynamic} onToggle={() => toggleSound('dynamic')} />
-              <SwitchItem label="消息提示音" desc="本地设备播放私信提示音效" on={soundMessage} onToggle={() => toggleSound('message')} />
-              <Divider />
-              <SwitchItem
-                label="定时免打扰"
-                desc="在指定时段内静音提醒音效"
-                on={srv.notifications.quietEnabled}
-                onToggle={() => patchServer('notifications', { quietEnabled: !srv.notifications.quietEnabled })}
-              />
-              {srv.notifications.quietEnabled ? (
-                <View style={styles.inlineInputRow}>
-                  <TextInput value={quietStartDraft} onChangeText={setQuietStartDraft} placeholder="23:00" placeholderTextColor={colors.mutedForeground} style={[styles.input, { flex: 1 }]} />
-                  <Text style={styles.subText}>至</Text>
-                  <TextInput value={quietEndDraft} onChangeText={setQuietEndDraft} placeholder="08:00" placeholderTextColor={colors.mutedForeground} style={[styles.input, { flex: 1 }]} />
-                  <Pressable onPress={saveQuietWindow} style={styles.outlineBtn}>
-                    <Text style={styles.outlineBtnText}>保存</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-            </SectionCard>
-
-            <SectionCard title="桌面推送">
-              <SwitchItem
-                label="浏览器桌面通知"
-                desc="开启后未读通知/私信增加时弹出系统桌面提醒"
-                on={srv.notifications.desktopNotify}
-                onToggle={toggleDesktopNotify}
-              />
-            </SectionCard>
-          </>
+          <NotificationSettingsFields
+            prefs={prefs}
+            notifications={srv.notifications}
+            soundDynamic={soundDynamic}
+            soundMessage={soundMessage}
+            quietStartDraft={quietStartDraft}
+            quietEndDraft={quietEndDraft}
+            onTogglePref={toggleNotifyPref}
+            onPatchNotifications={(patch) => patchServer('notifications', patch)}
+            onToggleSound={toggleSound}
+            onToggleDesktopNotify={toggleDesktopNotify}
+            onChangeQuietStart={setQuietStartDraft}
+            onChangeQuietEnd={setQuietEndDraft}
+            onSaveQuietWindow={saveQuietWindow}
+          />
         );
 
       case 'privacy':
@@ -1381,7 +1337,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 13,
     color: colors.foreground,
     paddingVertical: 0,
     outlineStyle: 'none' as any,
@@ -1460,7 +1416,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.rust,
   },
-  warnText: { fontSize: 12.5, color: colors.rust, lineHeight: 18 },
+  warnText: { fontSize: 12, color: colors.rust, lineHeight: 18 },
   retryBtn: {
     height: 28,
     paddingHorizontal: 11,
@@ -1474,9 +1430,9 @@ const styles = StyleSheet.create({
   retryBtnText: { fontSize: 12, fontWeight: '600', color: colors.rust },
 
   plainValue: { fontSize: 14, color: colors.strong, lineHeight: 20 },
-  subHeading: { fontSize: 13.5, fontWeight: '600', color: colors.strong },
-  subText: { fontSize: 12.5, lineHeight: 18, color: colors.mutedForeground },
-  itemTitle: { fontSize: 13.5, fontWeight: '500', color: colors.strong },
+  subHeading: { fontSize: 13, fontWeight: '600', color: colors.strong },
+  subText: { fontSize: 12, lineHeight: 18, color: colors.mutedForeground },
+  itemTitle: { fontSize: 13, fontWeight: '500', color: colors.strong },
   subBlock: { gap: 8 },
   inlineBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   inlineInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -1496,7 +1452,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     color: colors.foreground,
-    fontSize: 13.5,
+    fontSize: 13,
     outlineStyle: 'none' as any,
   },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -1512,7 +1468,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  filterChipText: { fontSize: 12.5, color: colors.strong },
+  filterChipText: { fontSize: 12, color: colors.strong },
 
   sessionHead: {
     flexDirection: 'row',
@@ -1522,14 +1478,14 @@ const styles = StyleSheet.create({
   },
   sessionHeadText: { fontSize: 12, color: colors.mutedForeground, fontWeight: '600' },
   sessionRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
-  sessionCellStrong: { fontSize: 13.5, fontWeight: '600', color: colors.strong },
+  sessionCellStrong: { fontSize: 13, fontWeight: '600', color: colors.strong },
   sessionCell: { fontSize: 13, color: colors.mutedForeground },
   sessionDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary },
-  sessionActive: { fontSize: 12.5, fontWeight: '700', color: colors.strong },
+  sessionActive: { fontSize: 12, fontWeight: '700', color: colors.strong },
 
   userRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   userMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  linkText: { fontSize: 12.5, color: colors.mutedForeground },
+  linkText: { fontSize: 12, color: colors.mutedForeground },
 
   btnRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   primaryBtn: {
@@ -1552,7 +1508,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null),
   },
-  outlineBtnText: { fontSize: 12.5, fontWeight: '600', color: colors.strong },
+  outlineBtnText: { fontSize: 12, fontWeight: '600', color: colors.strong },
   rustBtn: {
     height: 30,
     paddingHorizontal: 11,

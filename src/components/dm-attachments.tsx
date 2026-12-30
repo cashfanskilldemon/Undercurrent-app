@@ -1,4 +1,4 @@
-import { Search, Upload, X } from 'lucide-react-native';
+import { Music2, Search, Upload, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -100,37 +100,7 @@ export function ArtImageIcon({ size = 21, color }: { size?: number; color: strin
 }
 
 export function ArtTrackIcon({ size = 21, color }: { size?: number; color: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      {/* 黑胶外盘 */}
-      <Circle cx={11.1} cy={12.9} r={8.3} stroke={color} strokeWidth={1.85} />
-      {/* 唱片纹路弧光 */}
-      <Path
-        d="M6.4 11.1A5.2 5.2 0 0 1 11.1 7.6"
-        stroke={color}
-        strokeWidth={1.4}
-        strokeLinecap="round"
-      />
-      <Path
-        d="M15.8 14.7A5.2 5.2 0 0 1 11.1 18.2"
-        stroke={color}
-        strokeWidth={1.4}
-        strokeLinecap="round"
-      />
-      {/* 中心盘标与轴孔 */}
-      <Circle cx={11.1} cy={12.9} r={2.85} stroke={color} strokeWidth={1.55} />
-      <Circle cx={11.1} cy={12.9} r={1.05} fill={color} />
-      {/* 唱臂与唱针 */}
-      <Path
-        d="M18.6 3.5L21 5.4L16.3 11.1"
-        stroke={color}
-        strokeWidth={1.85}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Circle cx={15.8} cy={11.6} r={1.25} fill={color} />
-    </Svg>
-  );
+  return <Music2 size={size - 1} color={color} strokeWidth={1.85} />;
 }
 
 export function ArtSendIcon({ size = 18, color }: { size?: number; color: string }) {

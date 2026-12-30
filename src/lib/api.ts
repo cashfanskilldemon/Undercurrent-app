@@ -105,7 +105,7 @@ async function request<T>(path: string, init?: RequestInit, query?: Query): Prom
   }
   if (json.code !== 0) {
     // token 过期 / 签名不对：清掉本地凭证并通知上层回到游客态
-    if (json.code === 401 && authToken) {
+    if (json.code === 401 && (authToken || currentUserId)) {
       authToken = null;
       onUnauthorized?.();
     }
